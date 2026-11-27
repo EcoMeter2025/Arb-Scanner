@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Arb Scanner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a betting desk's timetable: terse, exact, money first.
+   IDEA: a departures board, each arb is a "departure" with a start time.
+   PICTURE: the results board itself, big profit figures hanging left.
+   COLOUR and TYPE: white/black, signal red accent; Archivo wide 800 + Archivo.
+   LAYOUT: one column on phones, controls then board; two columns above 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#666,#9a9a9a);--line:light-dark(#e3e3e3,#2a2a2a);--panel:light-dark(#f5f5f5,#181818);--red:#e4002b;--ok:light-dark(#0a7a3d,#3ccf7e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+header{border-top:8px solid var(--red);padding:20px max(4vw,16px) 8px;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+h1{font:800 clamp(30px,6vw,46px)/1.05 Archivo;font-stretch:112%;margin:0;letter-spacing:-.01em}
+header p{margin:0;color:var(--mute);font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;padding:8px max(4vw,16px) 48px;max-width:1240px}
+@media(min-width:900px){main{grid-template-columns:360px minmax(0,1fr)}}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--ink);margin-bottom:14px}
+.tabs button{border:0;background:none;padding:10px 12px;font:700 15px Archivo;color:var(--mute);min-height:44px;cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -4px 0 var(--red)}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:12px 0}
+legend{font-weight:700;font-size:14px;padding:0 0 6px}
+label{font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 120px}
+select,input[type=text],input[type=password],input[type=number]{width:100%;font:16px Archivo;padding:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;min-height:40px;cursor:pointer;user-select:none}
+.chips input{accent-color:var(--red);width:18px;height:18px}
+.chips label:has(input:checked){border-color:var(--ink);font-weight:700}
+.btn{font:800 17px Archivo;font-stretch:112%;background:var(--red);color:#fff;border:0;border-radius:6px;padding:14px;min-height:52px;width:100%;cursor:pointer}
+.btn:disabled{opacity:.5}.ghost{background:none;color:var(--ink);border:1px solid var(--ink);font-size:15px;min-height:44px;padding:10px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.small{font-size:13px;color:var(--mute)}
+#status{font-size:14px;margin:10px 0;min-height:21px}
+.cost{font-weight:700}
+.board-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:8px}
+.board-head h2{font:800 22px Archivo;font-stretch:112%;margin:0}
+.arb{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.profit{font:800 clamp(26px,5vw,34px)/1 Archivo;font-stretch:112%;color:var(--ok);white-space:nowrap}
+.profit.bad{color:var(--red)}
+.edge{font-size:13px;color:var(--mute);white-space:nowrap}
+.ev{font-weight:700;font-size:17px;line-height:1.25}
+.meta{font-size:13px;color:var(--mute)}
+.warn{color:var(--red);font-weight:700;font-size:13px}
+.legs{grid-column:1/-1;display:grid;gap:4px;margin-top:6px}
+.leg{display:grid;grid-template-columns:5.5em minmax(0,1fr) auto;gap:10px;align-items:baseline;background:var(--panel);padding:8px 10px;border-radius:6px}
+.leg .amt{font:800 18px Archivo;white-space:nowrap;text-align:right}
+.leg .side{font-weight:600}.leg .bk{font-size:13px;color:var(--mute)}
+.leg .odds{font-weight:700;white-space:nowrap;text-align:right}
+.leg .fee{color:var(--red);font-size:12px}
+.tot{grid-column:1/-1;font-size:13px;color:var(--mute)}
+.empty{padding:32px 0;color:var(--mute)}
+.getkey{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:var(--red)}
+.prov{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 10px;margin:4px 0 6px;font-size:13px}
+.prov dt{color:var(--mute)}.prov dd{margin:0}
+.calc-out{margin-top:14px}
+@media(max-width:600px){.arb{grid-template-columns:minmax(0,1fr)}.leg{grid-template-columns:4.8em minmax(0,1fr) auto}}
+@media(prefers-reduced-motion:no-preference){.arb{animation:in .35s ease-out both}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand.</p></header>
+<main>
+<section>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-scan" aria-selected="true">Scan</button>
+    <button role="tab" id="t-calc" aria-selected="false">Stake calculator</button>
+  </div>
+  <form id="scanForm">
+    <fieldset><legend>Odds provider and key</legend>
+      <select id="provider" aria-label="Odds provider">
+        <option value="oddsapi">The Odds API</option>
+        <option value="sgo">SportsGameOdds (untested)</option>
+        <option value="optic">OpticOdds (untested)</option>
+      </select>
+      <input type="password" id="key" autocomplete="off" placeholder="Paste your key" style="margin-top:6px">
+      <div class="small" id="provNote"></div>
+    </fieldset>
+    <fieldset><legend>Money</legend>
+      <div class="row">
+        <label>Bankroll $<input type="number" id="bankroll" value="100" min="1" step="1" inputmode="decimal"></label>
+        <label>Min edge %<input type="number" id="minEdge" value="0.5" step="0.1" inputmode="decimal"></label>
+        <label>Round to $<input type="number" id="round" value="1" min="0" step="1" inputmode="decimal"></label>
+      </div>
+    </fieldset>
+    <fieldset><legend>Books you have accounts at</legend><div class="chips" id="books"></div></fieldset>
+    <fieldset><legend>Sports</legend><div class="chips" id="sports"></div></fieldset>
+    <fieldset><legend>Main markets (1 credit each per sport)</legend><div class="chips" id="markets"></div></fieldset>
+    <fieldset><legend>Deep scan, game by game (1 credit per market per game)</legend>
+      <div class="chips" id="deep"></div>
+      <div class="row" style="margin-top:8px"><label>Max games per sport<input type="number" id="maxGames" value="5" min="1" max="40" inputmode="numeric"></label></div>
+    </fieldset>
+    <fieldset>
+      <div class="chips"><label><input type="checkbox" id="live"> Include games in progress</label></div>
+    </fieldset>
+    <p class="cost" id="estimate"></p>
+    <button class="btn" id="go" type="submit">Scan now</button>
+    <div class="row" style="margin-top:8px">
+      <button class="btn ghost" type="button" id="demo">Try demo odds</button>
+      <button class="btn ghost" type="button" id="auto">Auto-scan: off</button>
+    </div>
+    <div id="status" role="status"></div>
+  </form>
+  <form id="calcForm" hidden>
+    <fieldset><legend>Odds for each side (American like +150 / -130, or decimal like 2.5)</legend>
+      <div class="row"><input type="text" id="c1" value="+150" aria-label="Side 1 odds"><input type="text" id="c2" value="-130" aria-label="Side 2 odds"><input type="text" id="c3" placeholder="Side 3 (draw)" aria-label="Side 3 odds"></div>
+    </fieldset>
+    <fieldset><legend>Total to bet</legend><input type="number" id="cBank" value="200" inputmode="decimal"></fieldset>
+    <div class="calc-out" id="calcOut"></div>
+  </form>
+</section>
+<section>
+  <div class="board-head"><h2 id="boardTitle">No scan yet</h2><span class="small" id="credits"></span></div>
+  <div id="board"><p class="empty">Pick your books and sports, then press Scan now. Or press Try demo odds to see how results look.</p></div>
+  <p class="small">Before betting: open both apps, confirm both prices are still there, and place the side most likely to move first. Edges over 8% are usually stale odds or a bad line. Illinois per-bet fees are included: DraftKings $0.50, FanDuel $0.50 under $25, Fanatics $0.25. Check current terms. Exchange commissions are not included.</p>
+</section>
+</main>
+<script>
+{
+const API = "https://api.the-odds-api.com/v4";
+// [name, per-bet fee $ (Illinois), fee waived at stake >= ]. Fees apply to Illinois accounts only.
+const BOOKS = {draftkings:["DraftKings",.5,null],fanduel:["FanDuel",.5,25],williamhill_us:["Caesars",0,null],betmgm:["BetMGM",0,null],betrivers:["BetRivers",0,null],fanatics:["Fanatics",.25,null],espnbet:["ESPN/theScore",0,null],hardrockbet:["Hard Rock",0,null],
+  ballybet:["Bally Bet",0,null],betparx:["betPARX",0,null],fliff:["Fliff",0,null],rebet:["ReBet",0,null],courtside:["Courtside",0,null],
+  bovada:["Bovada",0,null],betonlineag:["BetOnline",0,null],lowvig:["LowVig",0,null],mybookieag:["MyBookie",0,null],betus:["BetUS",0,null],betanysports:["BetAnySports",0,null],betwhale:["BetWhale",0,null],
+  novig:["Novig",0,null],prophetx:["ProphetX",0,null],kalshi:["Kalshi",0,null],polymarket_us:["Polymarket US",0,null],betopenly:["BetOpenly",0,null]};
+const BOOK_GROUPS = [["Illinois-legal",["draftkings","fanduel","williamhill_us","betmgm","betrivers","fanatics","espnbet","hardrockbet"]],
+  ["Other US books",["ballybet","betparx","fliff","rebet","courtside"]],
+  ["Offshore",["bovada","betonlineag","lowvig","mybookieag","betus","betanysports","betwhale"]],
+  ["Exchanges and prediction markets (check commission)",["novig","prophetx","kalshi","polymarket_us","betopenly"]]];
+const SPORTS = [["americanfootball_nfl","NFL"],["americanfootball_ncaaf","College football"],["basketball_nba","NBA"],["basketball_ncaab","College hoops"],["icehockey_nhl","NHL"],["baseball_mlb","MLB"],["soccer_epl","Premier League"],["soccer_usa_mls","MLS"],["mma_mixed_martial_arts","MMA"]];
+const MAIN = [["h2h","Moneyline"],["spreads","Spreads"],["totals","Totals"]];
+const PRESETS = {
+  halves:["Halves",["h2h_h1","spreads_h1","totals_h1","h2h_h2","spreads_h2","totals_h2"]],
+  quarters:["Quarters",["h2h_q1","h2h_q2","h2h_q3","h2h_q4","totals_q1","totals_q2","totals_q3","totals_q4","spreads_q1","spreads_q2","spreads_q3","spreads_q4"]],
+  alts:["Alt lines + team totals",["alternate_spreads","alternate_totals","team_totals","alternate_team_totals"]],
+  game_props:["Overtime, total TDs",["overtime","total_tds","odd_even"]],
+  nba_props:["NBA player props",["player_points","player_rebounds","player_assists","player_threes","player_points_rebounds_assists","player_points_alternate","player_rebounds_alternate","player_assists_alternate","player_threes_alternate","player_points_rebounds_assists_alternate"]],
+  nfl_props:["NFL player props",["player_pass_tds","player_pass_yds","player_rush_yds","player_reception_yds","player_receptions","player_tds_over","player_field_goals","player_kicking_points","player_pass_tds_alternate","player_pass_yds_alternate","player_rush_yds_alternate","player_reception_yds_alternate","player_receptions_alternate"]]
+};
+const DEEP_SPORTS = ["americanfootball_nfl","americanfootball_ncaaf","basketball_nba","basketball_ncaab"];
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store = {get(k,d){try{const v=localStorage.getItem("arb_"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("arb_"+k,JSON.stringify(v))}catch(e){}}};
+
+let credits = store.get("credits", null), used = store.get("used", null);
+const chips = (el, items, name, checked) => {
+  $(el).innerHTML = items.map(([k,l]) => `<label><input type="checkbox" name="${name}" value="${k}" ${checked.includes(k)?"checked":""}> ${esc(l)}</label>`).join("");
+};
+{ const on = store.get("books", ["draftkings","fanduel","williamhill_us"]);
+  $("books").innerHTML = `<div class="row" style="flex:1 1 100%;margin-bottom:4px"><button type="button" class="btn ghost" id="allBooks">Select all</button><button type="button" class="btn ghost" id="noBooks">Clear</button></div>` +
+    BOOK_GROUPS.map(([g, ks]) => `<div class="small" style="flex:1 1 100%;margin-top:6px">${esc(g)}</div>` +
+      ks.map(k => `<label><input type="checkbox" name="book" value="${k}" ${on.includes(k)?"checked":""}> ${esc(BOOKS[k][0])}</label>`).join("")).join("");
+  const setAll = v => { document.querySelectorAll("input[name=book]").forEach(i => i.checked = v); document.dispatchEvent(new Event("change")); };
+  $("allBooks").addEventListener("click", () => setAll(true)); $("noBooks").addEventListener("click", () => setAll(false)); }
+chips("sports", SPORTS, "sport", store.get("sports", ["americanfootball_nfl","americanfootball_ncaaf","basketball_nba","basketball_ncaab"]));
+chips("markets", MAIN, "market", store.get("markets", ["h2h","spreads","totals"]));
+chips("deep", Object.entries(PRESETS).map(([k,v])=>[k,v[0]]), "deep", store.get("deep", []));
+const PROV_NOTE = {
+  oddsapi: {link:["Get a free key","https://the-odds-api.com"], rows:[
+    ["Price","Free (500 credits/mo), $30 for 20K, $59 for 100K"],
+    ["Books","~30 US books incl. offshore and exchanges. No Circa, no bet365"],
+    ["Props and quarters","Yes, game by game (Deep scan). Thin Caesars coverage on NBA quarters"],
+    ["Speed","Props and periods refresh about once a minute"],
+    ["Status","Main provider, same logic as the Python scanner. Credit estimate below follows its billing rules"]]},
+  sgo: {link:["Get a free key","https://sportsgameodds.com/pricing"], rows:[
+    ["Price","Free (2.5K objects/mo, 10-min updates), $99 Rookie, $299 Pro"],
+    ["Books","9 on free, ~77 on Rookie, ~82 on Pro. Circa on Pro only"],
+    ["Props and quarters","Props, alt lines, halves/partials, live, on all plans per their pricing page"],
+    ["Speed","10 min free, 3 min Rookie, under 1 min Pro"],
+    ["Status","Untested adapter. Market and Deep pickers are ignored. Each game returned counts as an object"]]},
+  optic: {link:["Contact for access","https://opticodds.com/contact"], rows:[
+    ["Price","Not published, sales contact only. Expect a professional-tier price"],
+    ["Books","200+ claimed. Circa not confirmed"],
+    ["Props and quarters","Player props and alt markets per their site"],
+    ["Speed","Real-time per their site"],
+    ["Status","Untested adapter. Fetches every market for up to Max games per sport. May block browser calls"]]}
+};
+const renderNote = p => { const n = PROV_NOTE[p];
+  $("provNote").innerHTML = `<a class="getkey" href="${n.link[1]}" target="_blank" rel="noopener">${esc(n.link[0])} ↗</a>` +
+    `<dl class="prov">${n.rows.map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="small">Key is saved only in this browser.</div>`; };
+const prov = () => $("provider").value;
+const loadKey = () => { $("key").value = store.get("key_" + prov(), prov() === "oddsapi" ? store.get("key", "") : ""); renderNote(prov()); };
+$("provider").value = store.get("provider", "oddsapi"); loadKey();
+$("provider").addEventListener("change", () => { store.set("provider", prov()); loadKey(); showQuota(); });
+for (const id of ["bankroll","minEdge","round","maxGames"]) { const v = store.get(id, null); if (v !== null) $(id).value = v; }
+
+const picked = name => [...document.querySelectorAll(`input[name=${name}]:checked`)].map(i => i.value);
+const num = id => parseFloat($(id).value) || 0;
+
+function deepMarkets(){ const out=[]; for (const p of picked("deep")) for (const m of PRESETS[p][1]) if(!out.includes(m)) out.push(m); return out; }
+function estimate(){
+  const s = picked("sport"), m = picked("market"), d = deepMarkets();
+  const deepSports = s.filter(x => DEEP_SPORTS.includes(x)).length;
+  const mult = Math.max(1, Math.ceil(picked("book").length / 10)); // every 10 books = 1 region
+  const main = s.length * m.length * mult, deep = deepSports * Math.max(1, num("maxGames")) * d.length * mult;
+  $("estimate").textContent = `Cost: up to ${main + deep} credits per scan` + (d.length ? ` (${main} main + up to ${deep} deep; only markets with odds are charged)` : "") + (mult > 1 ? `. ${picked("book").length} books = ${mult}x cost (each 10 books counts as a region)` : "") + ". Out-of-season sports are skipped free." + (prov() === "oddsapi" && credits ? ` You have ${Math.round(credits)} left.` : prov() !== "oddsapi" ? " (Estimate is for The Odds API only.)" : "");
+}
+document.addEventListener("change", e => {
+  store.set("books", picked("book")); store.set("sports", picked("sport")); store.set("markets", picked("market")); store.set("deep", picked("deep"));
+  for (const id of ["bankroll","minEdge","round","maxGames"]) store.set(id, $(id).value);
+  if (e.target.id === "key") store.set("key_" + prov(), $("key").value.trim());
+  estimate();
+  if (["bankroll","round","minEdge"].includes(e.target.id) && lastArbs) render(lastArbs);
+});
+document.addEventListener("input", e => { if (e.target.closest("#calcForm")) calc(); });
+estimate();
+
+// ---------- odds math (same as arb_scanner.py)
+const toDec = s => { const t = String(s).trim(); if (!t) return null; const n = parseFloat(t); if (isNaN(n)) return null;
+  if (/^[+-]/.test(t) || Math.abs(n) >= 100) return n >= 100 ? 1 + n/100 : n <= -100 ? 1 + 100/Math.abs(n) : null; return n > 1 ? n : null; };
+const toAm = d => d >= 2 ? "+" + Math.round((d-1)*100) : String(Math.round(-100/(d-1)));
+const fee = (b, stake) => { const x = BOOKS[b]; if (!x) return 0; return x[2] !== null && stake >= x[2] ? 0 : x[1]; };
+function stakes(odds, bank, books, r){
+  const inv = odds.map(d => 1/d), T = inv.reduce((a,b)=>a+b,0);
+  const exact = inv.map(i => bank*i/T);
+  const st = r ? exact.map(s => Math.max(r, Math.round(s/r)*r)) : exact;
+  const fees = st.map((s,i) => books ? fee(books[i], s) : 0);
+  const out = st.reduce((a,b)=>a+b,0) + fees.reduce((a,b)=>a+b,0);
+  const pays = st.map((s,i) => s*odds[i]);
+  return {edge:(1/T-1)*100, st, fees, out, pays, min: Math.min(...pays.map(p => p-out))};
+}
+
+// ---------- market naming
+const BASE = {h2h:"Moneyline",spreads:"Spread",totals:"Total",team_totals:"Team total",h2h_3_way:"3-way moneyline",overtime:"Overtime yes/no",total_tds:"Total touchdowns",odd_even:"Odd/even"};
+const PER = {q1:"1st quarter",q2:"2nd quarter",q3:"3rd quarter",q4:"4th quarter",h1:"1st half",h2:"2nd half"};
+function mname(k){ if (k.startsWith("player_")) return "Player " + k.slice(7).replace(/_/g," ");
+  const i = k.lastIndexOf("_"), b = k.slice(0,i), p = k.slice(i+1);
+  if (PER[p] && BASE[b]) return PER[p] + " " + BASE[b].toLowerCase(); return BASE[k] || k.replace(/_/g," "); }
+const sportName = k => (SPORTS.find(s => s[0] === k) || [k,k])[1];
+
+// ---------- arb finder (same grouping as arb_scanner.py)
+function findArbs(events, sport, live){
+  const now = Date.now(), arbs = [];
+  for (const ev of events) {
+    const start = new Date(ev.commence_time).getTime();
+    if (start <= now && !live) continue;
+    const home = ev.home_team, groups = new Map();
+    for (const bm of ev.bookmakers || []) for (const mk of bm.markets || []) {
+      const key = mk.key.replace("alternate_","").replace("_alternate","");
+      for (const oc of mk.outcomes || []) {
+        const pt = oc.point ?? null, desc = oc.description ?? null;
+        const line = key.startsWith("h2h") ? null : key.startsWith("spreads") ? (oc.name === home ? pt : -pt) : pt;
+        const gk = JSON.stringify([key, desc, line]);
+        if (!groups.has(gk)) groups.set(gk, {key, sides:{}});
+        const g = groups.get(gk).sides, cur = g[oc.name];
+        if (!cur || oc.price > cur.price) g[oc.name] = {price: oc.price, book: bm.key, point: pt, desc};
+      }
+    }
+    for (const {key, sides} of groups.values()) {
+      const names = Object.keys(sides); if (names.length < 2) continue;
+      if (key.startsWith("h2h") && sport.startsWith("soccer") && names.length < 3) continue;
+      if (new Set(names.map(n => sides[n].book)).size < 2) continue;
+      const T = names.reduce((a,n) => a + 1/sides[n].price, 0);
+      arbs.push({sport, event: `${ev.away_team} @ ${home}`, start, live: start <= now, market: key, sides, edge: (1/T-1)*100});
+    }
+  }
+  return arbs;
+}
+const sideLabel = (n, s) => (s.desc ? s.desc + " " : "") + n + (s.point == null ? "" : (n === "Over" || n === "Under") ? " " + s.point : " " + (s.point > 0 ? "+" : "") + s.point);
+
+// ---------- render
+let lastArbs = null;
+function render(all){
+  lastArbs = all;
+  const bank = num("bankroll"), r = num("round"), minE = num("minEdge");
+  const arbs = all.filter(a => a.edge >= minE).sort((a,b) => b.edge - a.edge);
+  const near = all.filter(a => a.edge < minE).sort((a,b) => b.edge - a.edge)[0];
+  $("boardTitle").textContent = arbs.length ? `${arbs.length} arb${arbs.length>1?"s":""} found` : "No arbs right now";
+  if (!arbs.length) { $("board").innerHTML = `<p class="empty">Nothing at or above ${esc(minE)}% edge.${near ? ` Closest: ${esc(near.event)}, ${esc(mname(near.market))}, ${esc(Math.abs(near.edge).toFixed(2))}% ${near.edge<0?"short":"edge"}.` : ""} Arbs appear in short windows when lines move, so scan again later.</p>`; return; }
+  $("board").innerHTML = arbs.map(a => {
+    const names = Object.keys(a.sides), ss = names.map(n => a.sides[n]);
+    const res = stakes(ss.map(s => s.price), bank, ss.map(s => s.book), r);
+    const t = new Date(a.start).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"});
+    return `<article class="arb">
+      <div><div class="profit ${res.min<=0?"bad":""}">${res.min>=0?"+":"-"}$${esc(Math.abs(res.min).toFixed(2))}</div><div class="edge">${esc(a.edge.toFixed(2))}% edge</div></div>
+      <div><div class="ev">${esc(a.event)}</div><div class="meta">${esc(sportName(a.sport))} · ${esc(mname(a.market))} · ${a.live?"LIVE":esc(t)}</div>
+      ${a.edge>8?'<div class="warn">Very high edge: probably stale odds or a bad line. Double-check.</div>':""}
+      ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}</div>
+      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br><span class="bk">${esc((BOOKS[ss[i].book]||[ss[i].book])[0])}</span>${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
+      <div class="tot">Total out $${esc(res.out.toFixed(2))}, worst-case profit $${esc(res.min.toFixed(2))} after rounding and fees</div>
+    </article>`;
+  }).join("");
+}
+
+// ---------- API
+async function get(path, params){
+  const u = new URL(API + path); for (const [k,v] of Object.entries(params)) u.searchParams.set(k, v);
+  let resp;
+  try { resp = await fetch(u); } catch (e) { throw new Error("Couldn't reach The Odds API. Check your connection, and open this page in a normal browser tab."); }
+  const rem = resp.headers.get("x-requests-remaining"), u2 = resp.headers.get("x-requests-used");
+  if (rem) { credits = rem; store.set("credits", rem); } if (u2) { used = u2; store.set("used", u2); }
+  if (resp.status === 401) throw new Error("Your API key was rejected. Check it and try again.");
+  if (resp.status === 429) throw new Error("Out of API credits, or too many requests. The free plan resets monthly.");
+  if (resp.status === 422 || resp.status === 404) return null;
+  if (!resp.ok) throw new Error("API error " + resp.status);
+  return resp.json();
+}
+const status = t => $("status").textContent = t;
+function showQuota(){ $("credits").textContent = prov() === "oddsapi" && credits ? `${Math.round(credits)} credits left` + (used ? `, ${Math.round(used)} used this month` : "") : ""; }
+
+async function getJSON(url){
+  let resp;
+  try { resp = await fetch(url); } catch (e) { throw new Error("Network error. Either you're offline or this provider blocks calls from a web page (CORS)."); }
+  if (resp.status === 401 || resp.status === 403) throw new Error("Key rejected (" + resp.status + "). Check the key and your plan.");
+  if (resp.status === 429) throw new Error("Rate limit or quota hit.");
+  if (!resp.ok) throw new Error("Provider error " + resp.status);
+  return resp.json();
+}
+// Map provider book ids/names to this page's book keys (for the book filter and IL fees).
+const BOOK_ALIAS = {caesars:"williamhill_us", "caesars sportsbook":"williamhill_us", williamhill:"williamhill_us", "espn bet":"espnbet", thescore:"espnbet", "thescore bet":"espnbet", hardrock:"hardrockbet", "hard rock bet":"hardrockbet", "hard rock":"hardrockbet", bally:"ballybet", "bally bet":"ballybet", betparx:"betparx", "betonline":"betonlineag", "polymarket":"polymarket_us"};
+const bookKey = raw => { const k = String(raw).toLowerCase().trim(); if (BOOK_ALIAS[k]) return BOOK_ALIAS[k];
+  const flat = k.replace(/[^a-z0-9]/g, ""); if (BOOKS[flat]) return flat; if (BOOK_ALIAS[flat]) return BOOK_ALIAS[flat];
+  const hit = Object.entries(BOOKS).find(([, v]) => v[0].toLowerCase().replace(/[^a-z0-9]/g, "") === flat); return hit ? hit[0] : flat; };
+// Books the user ticked; books this page doesn't know are kept so nothing is silently dropped.
+const keepBook = (k, picked) => !BOOKS[k] || picked.includes(k);
+const push = (ev, bk, mkey, outcome) => {
+  let b = ev.bookmakers.find(x => x.key === bk); if (!b) ev.bookmakers.push(b = {key: bk, markets: []});
+  let m = b.markets.find(x => x.key === mkey); if (!m) b.markets.push(m = {key: mkey, outcomes: []});
+  m.outcomes.push(outcome);
+};
+
+// ---- SportsGameOdds adapter (UNTESTED: built from their public docs)
+const SGO_LEAGUE = {americanfootball_nfl:"NFL", americanfootball_ncaaf:"NCAAF", basketball_nba:"NBA", basketball_ncaab:"NCAAB", icehockey_nhl:"NHL", baseball_mlb:"MLB", soccer_epl:"EPL", soccer_usa_mls:"MLS", mma_mixed_martial_arts:"UFC"};
+async function sgoScan(key, sport, books, maxPages){
+  const league = SGO_LEAGUE[sport]; if (!league) return [];
+  const out = []; let cursor = null, page = 0;
+  do {
+    const u = new URL("https://api.sportsgameodds.com/v2/events");
+    u.searchParams.set("apiKey", key); u.searchParams.set("leagueID", league); u.searchParams.set("oddsAvailable", "true");
+    u.searchParams.set("includeAltLines", "true"); u.searchParams.set("limit", "25"); if (cursor) u.searchParams.set("cursor", cursor);
+    const j = await getJSON(u); cursor = j.nextCursor; page++;
+    for (const e of j.data || []) {
+      const nm = t => t?.names?.long || t?.names?.medium || t?.name || t?.teamID || "?";
+      const home = nm(e.teams?.home), away = nm(e.teams?.away);
+      const ev = {home_team: home, away_team: away, commence_time: e.status?.startsAt || e.startsAt, bookmakers: []};
+      for (const o of Object.values(e.odds || {})) {
+        const per = o.periodID === "game" ? "" : "_" + o.periodID, ent = o.statEntityID, bt = o.betTypeID;
+        const isTeam = ent === "home" || ent === "away", isAll = ent === "all" || isTeam && (bt === "ml" || bt === "sp" || bt === "ml3way");
+        let mkey, name, desc = null;
+        const sideName = o.sideID === "home" ? home : o.sideID === "away" ? away : o.sideID ? o.sideID[0].toUpperCase() + o.sideID.slice(1) : "?";
+        if (bt === "ml" || bt === "ml3way") mkey = (o.statID === "points" ? "h2h" : o.statID + "_h2h") + per;
+        else if (bt === "sp") mkey = (o.statID === "points" ? "spreads" : o.statID + "_spreads") + per;
+        else { mkey = (isAll ? "" : isTeam ? "team_" : "player_") + o.statID + "_" + bt + per; if (!isAll) desc = isTeam ? (ent === "home" ? home : away) : ent.replace(/_/g, " "); }
+        name = bt === "ml" || bt === "ml3way" || bt === "sp" ? (o.sideID === "draw" ? "Draw" : sideName) : sideName;
+        for (const [bid, b] of Object.entries(o.byBookmaker || {})) {
+          const bk = bookKey(bid); if (!keepBook(bk, books)) continue;
+          const lines = [b, ...(b.altLines || [])];
+          for (const L of lines) {
+            if (L.available === false) continue; const price = toDec(L.odds); if (!price) continue;
+            const pt = bt === "sp" ? parseFloat(L.spread ?? o.bookSpread) : bt === "ou" ? parseFloat(L.overUnder ?? o.bookOverUnder) : null;
+            push(ev, bk, mkey, {name, price, point: isNaN(pt) ? null : pt, description: desc});
+          }
+        }
+      }
+      out.push(ev);
+    }
+  } while (cursor && page < maxPages);
+  return out;
+}
+
+// ---- OpticOdds adapter (UNTESTED: built from their public docs)
+const OPTIC_LEAGUE = {americanfootball_nfl:"nfl", americanfootball_ncaaf:"ncaaf", basketball_nba:"nba", basketball_ncaab:"ncaab", icehockey_nhl:"nhl", baseball_mlb:"mlb", soccer_epl:"england_-_premier_league", soccer_usa_mls:"usa_-_major_league_soccer", mma_mixed_martial_arts:"ufc"};
+async function opticScan(key, sport, books, maxGames, live){
+  const league = OPTIC_LEAGUE[sport]; if (!league) return [];
+  const base = "https://api.opticodds.com/api/v3";
+  const fx = await getJSON(`${base}/fixtures/active?key=${encodeURIComponent(key)}&league=${league}`);
+  let list = (fx.data || []).filter(f => live || new Date(f.start_date).getTime() > Date.now()).slice(0, maxGames);
+  const names = books.map(b => BOOKS[b] ? BOOKS[b][0] : b).map(n => n === "ESPN/theScore" ? "ESPN BET" : n === "Hard Rock" ? "Hard Rock Bet" : n);
+  const out = [];
+  for (const [i, f] of list.entries()) {
+    status(`OpticOdds ${sportName(sport)}: game ${i + 1} of ${list.length}...`);
+    const ev = {home_team: f.home_competitors?.[0]?.name || f.home_team_display, away_team: f.away_competitors?.[0]?.name || f.away_team_display, commence_time: f.start_date, bookmakers: []};
+    for (let c = 0; c < names.length; c += 5) {
+      const u = new URL(base + "/fixtures/odds"); u.searchParams.set("key", key); u.searchParams.set("fixture_id", f.id); u.searchParams.set("odds_format", "DECIMAL");
+      for (const n of names.slice(c, c + 5)) u.searchParams.append("sportsbook", n);
+      const j = await getJSON(u);
+      for (const fo of j.data || []) for (const o of fo.odds || []) {
+        const bk = bookKey(o.sportsbook), id = String(o.market_id || o.market || "");
+        let mkey = /moneyline/.test(id) ? "h2h_" + id : /spread/.test(id) ? "spreads_" + id : id;
+        if (id === "moneyline") mkey = "h2h"; if (id === "point_spread") mkey = "spreads"; if (id === "total_points") mkey = "totals";
+        const ou = o.selection_line ? o.selection_line[0].toUpperCase() + o.selection_line.slice(1) : null;
+        const price = parseFloat(o.price); if (!(price > 1)) continue;
+        push(ev, bk, mkey, ou ? {name: ou, price, point: o.points ?? null, description: o.selection || null}
+                              : {name: o.selection || o.name, price, point: o.points ?? null, description: o.player_id ? o.selection : null});
+      }
+    }
+    out.push(ev);
+  }
+  return out;
+}
+
+async function scan(){
+  const key = $("key").value.trim(); if (!key) { status("Paste your Odds API key first, or press Try demo odds."); $("key").focus(); return; }
+  const books = picked("book"), sports = picked("sport"), markets = picked("market"), deep = deepMarkets(), live = $("live").checked;
+  if (books.length < 2) { status("Pick at least 2 books. An arb needs two different books."); return; }
+  $("go").disabled = true; const found = [];
+  try {
+    if (prov() !== "oddsapi") {
+      for (const s of sports) { status(`Scanning ${sportName(s)}...`);
+        const evs = prov() === "sgo" ? await sgoScan(key, s, books, 2) : await opticScan(key, s, books, Math.max(1, num("maxGames")), live);
+        found.push(...findArbs(evs, s, live)); }
+      status(`Done at ${new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}. Untested provider: sanity-check every result in the apps.`);
+      $("credits").textContent = ""; render(found); $("go").disabled = false; return;
+    }
+    status("Checking which sports are in season (free)...");
+    const active = new Set((await get("/sports", {apiKey:key}) || []).filter(s => s.active).map(s => s.key));
+    const run = sports.filter(s => active.has(s));
+    const base = {apiKey:key, bookmakers: books.join(","), oddsFormat:"decimal"};
+    for (const s of run) {
+      if (markets.length) { status(`Scanning ${sportName(s)}...`);
+        found.push(...findArbs(await get(`/sports/${s}/odds`, {...base, markets: markets.join(",")}) || [], s, live)); }
+      if (deep.length && DEEP_SPORTS.includes(s)) {
+        let evs = (await get(`/sports/${s}/events`, {apiKey:key}) || []);
+        if (!live) evs = evs.filter(e => new Date(e.commence_time).getTime() > Date.now());
+        evs = evs.slice(0, Math.max(1, num("maxGames")));
+        for (const [i,e] of evs.entries()) { status(`Deep scan ${sportName(s)}: game ${i+1} of ${evs.length}...`);
+          const d = await get(`/sports/${s}/events/${e.id}/odds`, {...base, markets: deep.join(",")});
+          if (d) found.push(...findArbs([d], s, live)); }
+      }
+    }
+    const skipped = sports.length - run.length;
+    status(`Done at ${new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}.` + (skipped ? ` ${skipped} sport(s) out of season, skipped.` : ""));
+    showQuota(); render(found);
+  } catch (e) { status(e.message); }
+  $("go").disabled = false;
+}
+$("scanForm").addEventListener("submit", e => { e.preventDefault(); scan(); });
+
+let timer = null;
+$("auto").addEventListener("click", () => {
+  const steps = [0, 15, 30, 60], cur = store.get("auto", 0), next = steps[(steps.indexOf(cur)+1) % steps.length];
+  store.set("auto", next); clearInterval(timer);
+  $("auto").textContent = next ? `Auto-scan: every ${next} min` : "Auto-scan: off";
+  if (next) timer = setInterval(scan, next*60000);
+});
+store.set("auto", 0);
+
+$("demo").addEventListener("click", () => {
+  const h = x => new Date(Date.now() + x*3600e3).toISOString();
+  const bm = (key, mkey, outs) => ({key, markets:[{key:mkey, outcomes:outs}]});
+  const evs = [
+    ["basketball_nba", {home_team:"Chicago Bulls", away_team:"Boston Celtics", commence_time:h(5), bookmakers:[
+      bm("draftkings","h2h",[{name:"Chicago Bulls",price:2.6},{name:"Boston Celtics",price:1.53}]),
+      bm("williamhill_us","h2h",[{name:"Chicago Bulls",price:2.75},{name:"Boston Celtics",price:1.48}]),
+      bm("fanduel","h2h",[{name:"Chicago Bulls",price:2.5},{name:"Boston Celtics",price:1.63}]),
+      bm("fanduel","totals_q2",[{name:"Over",price:2.02,point:58.5},{name:"Under",price:1.8,point:58.5}]),
+      bm("draftkings","totals_q2",[{name:"Over",price:1.83,point:58.5},{name:"Under",price:2.05,point:58.5}])]}],
+    ["americanfootball_nfl", {home_team:"Los Angeles Chargers", away_team:"New England Patriots", commence_time:h(28), bookmakers:[
+      bm("williamhill_us","alternate_spreads",[{name:"New England Patriots",price:4.7,point:-10.5},{name:"Los Angeles Chargers",price:1.17,point:10.5}]),
+      bm("fanduel","spreads",[{name:"Los Angeles Chargers",price:1.28,point:10.5},{name:"New England Patriots",price:3.6,point:-10.5}]),
+      bm("williamhill_us","player_pass_tds",[{name:"Under",description:"Jacoby Brissett",price:1.63,point:1.5}]),
+      bm("fanduel","player_pass_tds",[{name:"Over",description:"Jacoby Brissett",price:2.82,point:1.5}])]}]
+  ];
+  const found = []; for (const [s, e] of evs) found.push(...findArbs([e], s, false));
+  status("Demo: fake odds, not real games."); $("credits").textContent = ""; render(found);
+});
+
+// ---------- tabs + calculator
+const tab = which => { const scanOn = which === "scan";
+  $("t-scan").setAttribute("aria-selected", scanOn); $("t-calc").setAttribute("aria-selected", !scanOn);
+  $("scanForm").hidden = !scanOn; $("calcForm").hidden = scanOn; if (!scanOn) calc(); };
+$("t-scan").addEventListener("click", () => tab("scan")); $("t-calc").addEventListener("click", () => tab("calc"));
+$("calcForm").addEventListener("submit", e => e.preventDefault());
+function calc(){
+  const raw = ["c1","c2","c3"].map(id => $(id).value).filter(v => v.trim());
+  const odds = raw.map(toDec); const bank = parseFloat($("cBank").value) || 0;
+  if (odds.length < 2 || odds.some(o => !o) || !bank) { $("calcOut").innerHTML = '<p class="small">Enter at least two valid prices and an amount.</p>'; return; }
+  const res = stakes(odds, bank, null, 1), sure = res.edge > 0;
+  $("calcOut").innerHTML = `<div class="profit ${sure?"":"bad"}">${res.min>=0?"+":"-"}$${Math.abs(res.min).toFixed(2)}</div>
+    <p class="small">${sure ? `Arb! ${res.edge.toFixed(2)}% edge.` : `Not an arb: ${Math.abs(res.edge).toFixed(2)}% short.`} Before per-bet fees.</p>
+    <div class="legs">${raw.map((o,i) => `<div class="leg"><span class="amt">$${res.st[i]}</span><span class="side">Side ${i+1} at ${esc(o)}</span><span class="odds">pays $${res.pays[i].toFixed(2)}</span></div>`).join("")}</div>`;
+}
+}
+</script>
+</body>
+</html>
