@@ -57,7 +57,7 @@ These markets are fetched one game at a time:
 ```
 python3 arb_scanner.py --books draftkings fanduel williamhill_us --deep basketball_nba americanfootball_nfl --deep-markets halves quarters alts game_props nba_props nfl_props
 ```
-- Presets: `halves`, `quarters`, `alts` (alt spreads/totals, team totals), `game_props` (overtime yes/no, total TDs, odd/even), `nba_props`, `nfl_props`. You can also list raw Odds API market keys.
+- Presets: `halves`, `quarters`, `alts` (alt spreads/totals, team totals), `game_props` (overtime yes/no, total TDs, odd/even), `nhl_periods` (period 2-way and 3-way moneylines, both teams to score, period totals and spreads), `nba_props`, `nfl_props`. You can also list raw Odds API market keys.
 - Alt lines are matched against main lines at the same number, for example NE -10.5 alt at Caesars against LAC +10.5 at FanDuel.
 - **Cost:** 1 credit for each market that comes back with odds, **per game**. A full NFL game with every preset is about 30 to 40 credits. A slate of NFL games is several hundred credits. This needs a paid plan: START 20K is $30/month and START 100K is $59/month.
 - **Coverage gaps (Nov 2026):** The API's Caesars feed has main lines, alt lines, some first-half and first-quarter NFL lines, and some player props. It has **no Caesars NBA quarter or half lines**. Circa isn't in the API at all. Game-level "total field goals" isn't offered; only per-kicker field goals at DraftKings.

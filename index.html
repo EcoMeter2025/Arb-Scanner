@@ -126,11 +126,11 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 {
 const API = "https://api.the-odds-api.com/v4";
 // [name, per-bet fee $ (Illinois), fee waived at stake >= ]. Fees apply to Illinois accounts only.
-const BOOKS = {draftkings:["DraftKings",.5,null],fanduel:["FanDuel",.5,25],williamhill_us:["Caesars",0,null],betmgm:["BetMGM",0,null],betrivers:["BetRivers",0,null],fanatics:["Fanatics",.25,null],espnbet:["ESPN/theScore",0,null],hardrockbet:["Hard Rock",0,null],
+const BOOKS = {draftkings:["DraftKings",.5,null],fanduel:["FanDuel",.5,25],williamhill_us:["Caesars",0,null],betmgm:["BetMGM",0,null],betrivers:["BetRivers",0,null],fanatics:["Fanatics",.25,null],espnbet:["ESPN/theScore",0,null],hardrockbet:["Hard Rock",0,null],circa:["Circa",0,null],
   ballybet:["Bally Bet",0,null],betparx:["betPARX",0,null],fliff:["Fliff",0,null],rebet:["ReBet",0,null],courtside:["Courtside",0,null],
   bovada:["Bovada",0,null],betonlineag:["BetOnline",0,null],lowvig:["LowVig",0,null],mybookieag:["MyBookie",0,null],betus:["BetUS",0,null],betanysports:["BetAnySports",0,null],betwhale:["BetWhale",0,null],
   novig:["Novig",0,null],prophetx:["ProphetX",0,null],kalshi:["Kalshi",0,null],polymarket_us:["Polymarket US",0,null],betopenly:["BetOpenly",0,null]};
-const BOOK_GROUPS = [["Illinois-legal",["draftkings","fanduel","williamhill_us","betmgm","betrivers","fanatics","espnbet","hardrockbet"]],
+const BOOK_GROUPS = [["Illinois-legal (Circa: SportsGameOdds Pro only)",["draftkings","fanduel","williamhill_us","circa","betmgm","betrivers","fanatics","espnbet","hardrockbet"]],
   ["Other US books",["ballybet","betparx","fliff","rebet","courtside"]],
   ["Offshore",["bovada","betonlineag","lowvig","mybookieag","betus","betanysports","betwhale"]],
   ["Exchanges and prediction markets (check commission)",["novig","prophetx","kalshi","polymarket_us","betopenly"]]];
@@ -140,11 +140,12 @@ const PRESETS = {
   halves:["Halves",["h2h_h1","spreads_h1","totals_h1","h2h_h2","spreads_h2","totals_h2"]],
   quarters:["Quarters",["h2h_q1","h2h_q2","h2h_q3","h2h_q4","totals_q1","totals_q2","totals_q3","totals_q4","spreads_q1","spreads_q2","spreads_q3","spreads_q4"]],
   alts:["Alt lines + team totals",["alternate_spreads","alternate_totals","team_totals","alternate_team_totals"]],
+  nhl_periods:["NHL periods + BTTS",["h2h_p1","h2h_p2","h2h_p3","h2h_3_way_p1","h2h_3_way_p2","h2h_3_way_p3","h2h_3_way","btts","btts_p1","btts_p2","btts_p3","totals_p1","totals_p2","totals_p3","spreads_p1","spreads_p2","spreads_p3"]],
   game_props:["Overtime, total TDs",["overtime","total_tds","odd_even"]],
   nba_props:["NBA player props",["player_points","player_rebounds","player_assists","player_threes","player_points_rebounds_assists","player_points_alternate","player_rebounds_alternate","player_assists_alternate","player_threes_alternate","player_points_rebounds_assists_alternate"]],
   nfl_props:["NFL player props",["player_pass_tds","player_pass_yds","player_rush_yds","player_reception_yds","player_receptions","player_tds_over","player_field_goals","player_kicking_points","player_pass_tds_alternate","player_pass_yds_alternate","player_rush_yds_alternate","player_reception_yds_alternate","player_receptions_alternate"]]
 };
-const DEEP_SPORTS = ["americanfootball_nfl","americanfootball_ncaaf","basketball_nba","basketball_ncaab"];
+const DEEP_SPORTS = ["americanfootball_nfl","americanfootball_ncaaf","basketball_nba","basketball_ncaab","icehockey_nhl"];
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {get(k,d){try{const v=localStorage.getItem("arb_"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("arb_"+k,JSON.stringify(v))}catch(e){}}};
@@ -153,7 +154,7 @@ let credits = store.get("credits", null), used = store.get("used", null);
 const chips = (el, items, name, checked) => {
   $(el).innerHTML = items.map(([k,l]) => `<label><input type="checkbox" name="${name}" value="${k}" ${checked.includes(k)?"checked":""}> ${esc(l)}</label>`).join("");
 };
-{ const on = store.get("books", ["draftkings","fanduel","williamhill_us"]);
+{ const on = store.get("books", ["draftkings","fanduel","williamhill_us","circa"]);
   $("books").innerHTML = `<div class="row" style="flex:1 1 100%;margin-bottom:4px"><button type="button" class="btn ghost" id="allBooks">Select all</button><button type="button" class="btn ghost" id="noBooks">Clear</button></div>` +
     BOOK_GROUPS.map(([g, ks]) => `<div class="small" style="flex:1 1 100%;margin-top:6px">${esc(g)}</div>` +
       ks.map(k => `<label><input type="checkbox" name="book" value="${k}" ${on.includes(k)?"checked":""}> ${esc(BOOKS[k][0])}</label>`).join("")).join("");
@@ -165,8 +166,8 @@ chips("deep", Object.entries(PRESETS).map(([k,v])=>[k,v[0]]), "deep", store.get(
 const PROV_NOTE = {
   oddsapi: {link:["Get a free key","https://the-odds-api.com"], rows:[
     ["Price","Free (500 credits/mo), $30 for 20K, $59 for 100K"],
-    ["Books","~30 US books incl. offshore and exchanges. No Circa, no bet365"],
-    ["Props and quarters","Yes, game by game (Deep scan). Thin Caesars coverage on NBA quarters"],
+    ["Books","~30 US books incl. offshore and exchanges. No Circa (skipped if ticked), no bet365"],
+    ["Props and periods","Yes, game by game (Deep scan). NHL period lines + BTTS: FanDuel and DraftKings full, Caesars only 1st-period 3-way + game BTTS. Thin Caesars NBA quarters"],
     ["Speed","Props and periods refresh about once a minute"],
     ["Status","Main provider, same logic as the Python scanner. Credit estimate below follows its billing rules"]]},
   sgo: {link:["Get a free key","https://sportsgameodds.com/pricing"], rows:[
@@ -198,7 +199,7 @@ function deepMarkets(){ const out=[]; for (const p of picked("deep")) for (const
 function estimate(){
   const s = picked("sport"), m = picked("market"), d = deepMarkets();
   const deepSports = s.filter(x => DEEP_SPORTS.includes(x)).length;
-  const mult = Math.max(1, Math.ceil(picked("book").length / 10)); // every 10 books = 1 region
+  const mult = Math.max(1, Math.ceil(picked("book").filter(b => b !== "circa").length / 10)); // every 10 books = 1 region
   const main = s.length * m.length * mult, deep = deepSports * Math.max(1, num("maxGames")) * d.length * mult;
   $("estimate").textContent = `Cost: up to ${main + deep} credits per scan` + (d.length ? ` (${main} main + up to ${deep} deep; only markets with odds are charged)` : "") + (mult > 1 ? `. ${picked("book").length} books = ${mult}x cost (each 10 books counts as a region)` : "") + ". Out-of-season sports are skipped free." + (prov() === "oddsapi" && credits ? ` You have ${Math.round(credits)} left.` : prov() !== "oddsapi" ? " (Estimate is for The Odds API only.)" : "");
 }
@@ -228,8 +229,8 @@ function stakes(odds, bank, books, r){
 }
 
 // ---------- market naming
-const BASE = {h2h:"Moneyline",spreads:"Spread",totals:"Total",team_totals:"Team total",h2h_3_way:"3-way moneyline",overtime:"Overtime yes/no",total_tds:"Total touchdowns",odd_even:"Odd/even"};
-const PER = {q1:"1st quarter",q2:"2nd quarter",q3:"3rd quarter",q4:"4th quarter",h1:"1st half",h2:"2nd half"};
+const BASE = {btts:"Both teams to score",h2h_ot:"Moneyline incl. OT",spreads:"Spread",totals:"Total",team_totals:"Team total",h2h_3_way:"3-way moneyline",overtime:"Overtime yes/no",total_tds:"Total touchdowns",odd_even:"Odd/even"};
+const PER = {q1:"1st quarter",q2:"2nd quarter",q3:"3rd quarter",q4:"4th quarter",h1:"1st half",h2:"2nd half",p1:"1st period",p2:"2nd period",p3:"3rd period"};
 function mname(k){ if (k.startsWith("player_")) return "Player " + k.slice(7).replace(/_/g," ");
   const i = k.lastIndexOf("_"), b = k.slice(0,i), p = k.slice(i+1);
   if (PER[p] && BASE[b]) return PER[p] + " " + BASE[b].toLowerCase(); return BASE[k] || k.replace(/_/g," "); }
@@ -255,7 +256,7 @@ function findArbs(events, sport, live){
     }
     for (const {key, sides} of groups.values()) {
       const names = Object.keys(sides); if (names.length < 2) continue;
-      if (key.startsWith("h2h") && sport.startsWith("soccer") && names.length < 3) continue;
+      if (key.startsWith("h2h") && (sport.startsWith("soccer") || key.includes("3_way")) && names.length < 3) continue;
       if (new Set(names.map(n => sides[n].book)).size < 2) continue;
       const T = names.reduce((a,n) => a + 1/sides[n].price, 0);
       arbs.push({sport, event: `${ev.away_team} @ ${home}`, start, live: start <= now, market: key, sides, edge: (1/T-1)*100});
@@ -399,7 +400,7 @@ async function opticScan(key, sport, books, maxGames, live){
 async function scan(){
   const key = $("key").value.trim(); if (!key) { status("Paste your Odds API key first, or press Try demo odds."); $("key").focus(); return; }
   const books = picked("book"), sports = picked("sport"), markets = picked("market"), deep = deepMarkets(), live = $("live").checked;
-  if (books.length < 2) { status("Pick at least 2 books. An arb needs two different books."); return; }
+  if (books.filter(b => prov() !== "oddsapi" || b !== "circa").length < 2) { status("Pick at least 2 books. An arb needs two different books."); return; }
   $("go").disabled = true; const found = [];
   try {
     if (prov() !== "oddsapi") {
@@ -412,7 +413,7 @@ async function scan(){
     status("Checking which sports are in season (free)...");
     const active = new Set((await get("/sports", {apiKey:key}) || []).filter(s => s.active).map(s => s.key));
     const run = sports.filter(s => active.has(s));
-    const base = {apiKey:key, bookmakers: books.join(","), oddsFormat:"decimal"};
+    const base = {apiKey:key, bookmakers: books.filter(b => b !== "circa").join(","), oddsFormat:"decimal"};
     for (const s of run) {
       if (markets.length) { status(`Scanning ${sportName(s)}...`);
         found.push(...findArbs(await get(`/sports/${s}/odds`, {...base, markets: markets.join(",")}) || [], s, live)); }

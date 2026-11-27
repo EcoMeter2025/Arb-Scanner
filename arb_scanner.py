@@ -214,7 +214,7 @@ def find_arbs(events, sport, min_edge, include_live=False):
             if len(sides) < 2:
                 continue
             # soccer moneylines are 3-way (home/away/draw): need all three
-            if mkey.startswith("h2h") and sport.startswith("soccer") and len(sides) < 3:
+            if mkey.startswith("h2h") and (sport.startswith("soccer") or "3_way" in mkey) and len(sides) < 3:
                 continue
             if len({s["book"] for s in sides.values()}) < 2:
                 continue  # one book can't be arbed against itself (practically never happens)
@@ -235,7 +235,7 @@ def find_arbs(events, sport, min_edge, include_live=False):
 
 # ---------------------------------------------------------------- output
 
-_BASE = {"h2h": "Moneyline", "spreads": "Spread", "totals": "Total", "team_totals": "Team total",
+_BASE = {"btts": "Both teams to score", "h2h_ot": "Moneyline incl. OT", "h2h": "Moneyline", "spreads": "Spread", "totals": "Total", "team_totals": "Team total",
          "h2h_3_way": "3-way moneyline"}
 _PERIOD = {"q1": "1st-quarter", "q2": "2nd-quarter", "q3": "3rd-quarter", "q4": "4th-quarter",
            "h1": "1st-half", "h2": "2nd-half", "p1": "1st-period", "p2": "2nd-period", "p3": "3rd-period"}
@@ -265,6 +265,9 @@ DEEP_PRESETS = {
                  "totals_q4", "spreads_q1", "spreads_q2", "spreads_q3", "spreads_q4"],
     "alts":     ["alternate_spreads", "alternate_totals", "team_totals", "alternate_team_totals"],
     "game_props": ["overtime", "total_tds", "odd_even"],
+    "nhl_periods": ["h2h_p1", "h2h_p2", "h2h_p3", "h2h_3_way_p1", "h2h_3_way_p2", "h2h_3_way_p3",
+                    "h2h_3_way", "btts", "btts_p1", "btts_p2", "btts_p3", "totals_p1", "totals_p2",
+                    "totals_p3", "spreads_p1", "spreads_p2", "spreads_p3"],
     # Alternate prop lines are matched against main prop lines at the same number.
     "nba_props": ["player_points", "player_rebounds", "player_assists", "player_threes",
                   "player_points_rebounds_assists", "player_points_alternate",
@@ -480,7 +483,7 @@ def main():
     p.add_argument("--deep", nargs="+", metavar="SPORT",
                    help="Game-by-game scan of extra markets for these sports, e.g. --deep basketball_nba")
     p.add_argument("--deep-markets", nargs="+", default=["halves", "quarters", "alts", "game_props"],
-                   help="Presets and/or market keys for --deep: halves quarters alts game_props nba_props "
+                   help="Presets and/or market keys for --deep: halves quarters alts game_props nhl_periods nba_props "
                         "nfl_props (default: halves quarters alts game_props)")
     p.add_argument("--max-games", type=int, default=10,
                    help="Max games per sport for --second-half (default 10, protects your credits)")
