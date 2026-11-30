@@ -62,7 +62,8 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 .creditbar{margin:0 max(4vw,16px) 8px;padding:10px 12px;border-radius:6px;font-weight:700;background:var(--panel)}
 .creditbar.low{background:var(--red);color:#fff}
 .cost.over{color:var(--red)}
-.golink{color:var(--red);font-weight:700;text-decoration:none;display:inline-block;padding:4px 0}
+.golink{color:var(--red);font-weight:700;text-decoration:none;display:inline-block;padding:8px 4px;min-height:36px}
+#hiddenNote .btn{margin-top:10px;width:auto}
 .chk{margin-top:8px}
 .check{margin-top:8px;display:grid;gap:8px}
 .ck{display:grid;gap:4px;font-size:14px;color:var(--ink)}
@@ -77,7 +78,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </style>
 </head>
 <body>
-<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 5 (Nov 30)</span></p></header>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 6 (Nov 30)</span></p></header>
 <div id="creditBar" class="creditbar" hidden></div>
 <main>
 <section>
@@ -100,6 +101,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
         <label>Bankroll $<input type="number" id="bankroll" value="100" min="1" step="1" inputmode="decimal"></label>
         <label>Min edge %<input type="number" id="minEdge" value="0.5" step="0.1" inputmode="decimal"></label>
         <label>Round to $<input type="number" id="round" value="1" min="0" step="1" inputmode="decimal"></label>
+        <label>Hide edges over %<input type="number" id="maxEdge" value="8" min="1" step="0.5" inputmode="decimal"></label>
       </div>
     </fieldset>
     <fieldset><legend>Books you have accounts at</legend><div class="chips" id="books"></div></fieldset>
@@ -132,6 +134,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </section>
 <section>
   <div class="board-head"><h2 id="boardTitle">No scan yet</h2><span class="small" id="credits"></span></div>
+  <div id="hiddenNote"></div>
   <div id="board"><p class="empty">Pick your books and sports, then press Scan now. Or press Try demo odds to see how results look.</p></div>
   <p class="small">Before betting: open both apps, confirm both prices are still there, and place the side most likely to move first. Edges over 8% are usually stale odds or a bad line. Illinois per-bet fees are included: DraftKings $0.50, FanDuel $0.50 under $25, Fanatics $0.25. Check current terms. Exchange commissions are not included.</p>
 </section>
@@ -204,7 +207,7 @@ const prov = () => $("provider").value;
 const loadKey = () => { $("key").value = store.get("key_" + prov(), prov() === "oddsapi" ? store.get("key", "") : ""); renderNote(prov()); };
 $("provider").value = store.get("provider", "oddsapi"); loadKey();
 $("provider").addEventListener("change", () => { store.set("provider", prov()); loadKey(); showQuota(); });
-for (const id of ["bankroll","minEdge","round","maxGames"]) { const v = store.get(id, null); if (v !== null) $(id).value = v; }
+for (const id of ["bankroll","minEdge","round","maxGames","maxEdge"]) { const v = store.get(id, null); if (v !== null) $(id).value = v; }
 
 const picked = name => [...document.querySelectorAll(`input[name=${name}]:checked`)].map(i => i.value);
 const num = id => parseFloat($(id).value) || 0;
@@ -222,10 +225,10 @@ function estimate(){
 document.addEventListener("change", e => {
   confirmArmed = false; $("go").textContent = "Scan now";
   store.set("books", picked("book")); store.set("sports", picked("sport")); store.set("markets", picked("market")); store.set("deep", picked("deep"));
-  for (const id of ["bankroll","minEdge","round","maxGames"]) store.set(id, $(id).value);
+  for (const id of ["bankroll","minEdge","round","maxGames","maxEdge"]) store.set(id, $(id).value);
   if (e.target.id === "key") store.set("key_" + prov(), $("key").value.trim());
   estimate();
-  if (["bankroll","round","minEdge"].includes(e.target.id) && lastArbs) render(lastArbs);
+  if (["bankroll","round","minEdge","maxEdge"].includes(e.target.id) && lastArbs) render(lastArbs);
 });
 document.addEventListener("input", e => { if (e.target.closest("#calcForm")) calc(); });
 estimate(); showQuota();
@@ -272,7 +275,7 @@ function findArbs(events, sport, live){
         const gk = JSON.stringify([key, desc, line]);
         if (!groups.has(gk)) groups.set(gk, {key, sides:{}});
         const g = groups.get(gk).sides, cur = g[oc.name];
-        if (!cur || oc.price > cur.price) g[oc.name] = {price: oc.price, book: bm.key, point: pt, desc, link: oc.link || mk.link || bm.link || null};
+        if (!cur || oc.price > cur.price) g[oc.name] = {price: oc.price, book: bm.key, point: pt, desc, link: oc.link || mk.link || null, game: bm.link || null};
       }
     }
     for (const {key, sides} of groups.values()) {
@@ -291,18 +294,26 @@ const sideLabel = (n, s) => (s.desc ? s.desc + " " : "") + n + (s.point == null 
 const HOME = {draftkings:"https://sportsbook.draftkings.com", fanduel:"https://sportsbook.fanduel.com", williamhill_us:"https://sportsbook.caesars.com/us/il/bet",
   betmgm:"https://sports.il.betmgm.com", betrivers:"https://il.betrivers.com", fanatics:"https://sportsbook.fanatics.com", espnbet:"https://espnbet.com",
   hardrockbet:"https://app.hardrock.bet", circa:"https://www.circasports.com"};
-function legLink(s){
-  const u = s.link ? String(s.link).replace(/\{state\}/gi, "il") : HOME[s.book];
-  return u && /^https:\/\//i.test(u) ? u : null;
+const safeUrl = u => { u = u ? String(u).replace(/\{state\}/gi, "il") : ""; return /^https:\/\//i.test(u) ? u : null; };
+function legLinks(s){
+  const name = (BOOKS[s.book] || [s.book])[0], out = [];
+  const slip = safeUrl(s.link), game = safeUrl(s.game);
+  if (slip) out.push(`<a class="golink" href="${esc(slip)}" target="_blank" rel="noopener">Bet slip &#8599;</a>`);
+  if (game) out.push(`<a class="golink" href="${esc(game)}" target="_blank" rel="noopener">Game &#8599;</a>`);
+  if (!out.length && safeUrl(HOME[s.book])) out.push(`<a class="golink" href="${esc(HOME[s.book])}" target="_blank" rel="noopener">${esc(name)} home &#8599;</a> <span class="small">(no game link from this book)</span>`);
+  return `<span class="bk">${esc(name)}</span> ` + out.join(" &middot; ");
 }
 const sig = a => a.event + "|" + a.market + "|" + Object.entries(a.sides).map(([n, x]) => n + x.book + x.price + (x.point ?? "")).join(",");
 
 // ---------- render
-let lastArbs = null, shown = [];
+let lastArbs = null, shown = [], showHidden = false;
 function render(all){
   lastArbs = all;
   const bank = num("bankroll"), r = num("round"), minE = num("minEdge");
-  const arbs = all.filter(a => a.edge >= minE).sort((a,b) => b.edge - a.edge);
+  const maxE = num("maxEdge") || 1e9;
+  const hidden = all.filter(a => a.edge > maxE).length;
+  const arbs = all.filter(a => a.edge >= minE && (showHidden || a.edge <= maxE)).sort((a,b) => b.edge - a.edge);
+  $("hiddenNote").innerHTML = hidden ? `<button type="button" class="btn ghost" id="toggleHidden">${showHidden ? "Hide" : "Show"} ${hidden} unlikely result${hidden > 1 ? "s" : ""} (edge over ${esc(maxE)}%)</button>` : "";
   const near = all.filter(a => a.edge < minE).sort((a,b) => b.edge - a.edge)[0];
   $("boardTitle").textContent = arbs.length ? `${arbs.length} arb${arbs.length>1?"s":""} found` : "No arbs right now";
   if (!arbs.length) { $("board").innerHTML = `<p class="empty">Nothing at or above ${esc(minE)}% edge.${near ? ` Closest: ${esc(near.event)}, ${esc(mname(near.market))}, ${esc(Math.abs(near.edge).toFixed(2))}% ${near.edge<0?"short":"edge"}.` : ""} Arbs appear in short windows when lines move, so scan again later.</p>`; return; }
@@ -316,7 +327,7 @@ function render(all){
       <div><div class="ev">${esc(a.event)}</div><div class="meta">${esc(sportName(a.sport))} · ${esc(mname(a.market))} · ${a.live?"LIVE":esc(t)}</div>
       ${a.edge>8?'<div class="warn">Very high edge: probably stale odds or a bad line. Double-check.</div>':""}
       ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}</div>
-      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLink(ss[i]) ? `<a class="bk golink" href="${esc(legLink(ss[i]))}" target="_blank" rel="noopener">Open in ${esc((BOOKS[ss[i].book]||[ss[i].book])[0])} &#8599;</a>` : `<span class="bk">${esc((BOOKS[ss[i].book]||[ss[i].book])[0])}</span>`}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
+      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLinks(ss[i])}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
       <div class="tot">Total out $${esc(res.out.toFixed(2))}, worst-case profit $${esc(res.min.toFixed(2))} after rounding and fees</div>
       <div class="tot"><button type="button" class="btn ghost chk" data-i="${idx}">Still good? Check current odds</button>
         <div class="check" id="chk${idx}" hidden>
@@ -327,6 +338,8 @@ function render(all){
     </article>`;
   }).join("");
 }
+
+$("hiddenNote").addEventListener("click", e => { if (e.target.id === "toggleHidden") { showHidden = !showHidden; render(lastArbs); } });
 
 // ---------- "still good?" check
 function recheck(idx){
@@ -360,7 +373,7 @@ function beep(){ try { const c = new (window.AudioContext || window.webkitAudioC
   o.frequency.value = 880; o.connect(g); g.connect(c.destination); g.gain.value = .15; o.start(); o.stop(c.currentTime + .4); } catch (e) {} }
 function alertNew(arbs){
   const minE = num("minEdge"), bank = num("bankroll"), r = num("round");
-  const fresh = arbs.filter(a => !a.live && a.edge >= minE && a.edge <= 8 && !seen.has(sig(a)) &&
+  const fresh = arbs.filter(a => !a.live && a.edge >= minE && a.edge <= (num("maxEdge") || 8) && !seen.has(sig(a)) &&
     stakes(Object.values(a.sides).map(s => s.price), bank, Object.values(a.sides).map(s => s.book), r).min > 0);
   fresh.forEach(a => seen.add(sig(a))); store.set("seen", [...seen].slice(-300));
   if (!alertsOn || !fresh.length) return;
