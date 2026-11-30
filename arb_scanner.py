@@ -147,6 +147,7 @@ def fetch_odds(key, sport, markets, books):
         "markets": ",".join(markets),
         "oddsFormat": "decimal",
         "dateFormat": "iso",
+        "includeLinks": "true",
     }
     return api_get(f"/sports/{sport}/odds", params)
 
@@ -163,6 +164,7 @@ def fetch_event_odds(key, sport, event_id, markets, books):
         "markets": ",".join(markets),
         "oddsFormat": "decimal",
         "dateFormat": "iso",
+        "includeLinks": "true",
     }
     data, rem, used = api_get(f"/sports/{sport}/events/{event_id}/odds", params)
     return ([data] if isinstance(data, dict) and data else []), rem, used
@@ -209,6 +211,9 @@ def find_arbs(events, sport, min_edge, include_live=False):
                             "point": point,
                             "desc": desc,
                             "updated": mk.get("last_update") or bm.get("last_update"),
+                            "raw_market": mk["key"],
+                            "link": oc.get("link") or mk.get("link"),
+                            "game": bm.get("link"),
                         }
         for (mkey, desc, line), sides in groups.items():
             if len(sides) < 2:
@@ -223,6 +228,7 @@ def find_arbs(events, sport, min_edge, include_live=False):
             if edge >= min_edge:
                 arbs.append({
                     "sport": sport,
+                    "event_id": ev.get("id"),
                     "event": f'{ev.get("away_team")} @ {home}',
                     "start": start,
                     "market": mkey,
@@ -406,6 +412,137 @@ def run_calc(args):
           "(before any per-bet fees)")
 
 
+# ---------------------------------------------------------------- laptop mode
+# Finds an arb, re-checks both prices right then, and opens both bet slips side by side.
+# It never places a bet: you check each slip and tap Place yourself.
+
+BOOK_HOME = {
+    "draftkings": "https://sportsbook.draftkings.com",
+    "fanduel": "https://sportsbook.fanduel.com",
+    "williamhill_us": "https://sportsbook.caesars.com/us/il/bet",
+    "betmgm": "https://sports.il.betmgm.com",
+    "betrivers": "https://il.betrivers.com",
+    "fanatics": "https://sportsbook.fanatics.com",
+    "espnbet": "https://espnbet.com",
+    "hardrockbet": "https://app.hardrock.bet",
+}
+LAST_REMAINING = {"credits": None}
+
+
+def side_url(s):
+    for u in (s.get("link"), s.get("game"), BOOK_HOME.get(s["book"])):
+        if u and str(u).startswith("https://"):
+            return str(u).replace("{state}", "il")
+    return None
+
+
+def alert_sound():
+    try:
+        import winsound
+        for f in (880, 1175, 880):
+            winsound.Beep(f, 250)
+    except Exception:
+        print("\a", end="", flush=True)
+
+
+def find_browser():
+    """Chrome or Edge on Windows/Mac, so the two slips can open side by side."""
+    cands = [
+        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+        os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ]
+    return next((c for c in cands if os.path.isfile(c)), None)
+
+
+def screen_size():
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        return u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    except Exception:
+        return 1440, 900
+
+
+def open_side_by_side(urls):
+    import subprocess
+    import webbrowser
+    exe = find_browser()
+    w, h = screen_size()
+    col = w // max(1, len(urls))
+    for i, u in enumerate(urls):
+        if exe:
+            # Uses your normal browser profile, so you stay logged in to each sportsbook.
+            subprocess.Popen([exe, "--new-window", f"--window-position={i * col},0",
+                              f"--window-size={col},{h - 40}", u])
+        else:
+            webbrowser.open_new(u)
+        time.sleep(0.8)
+
+
+def recheck(key, a, books):
+    """Fetch the same game again and read the current price of each leg. ~1 credit per market."""
+    markets = sorted({s["raw_market"] for s in a["sides"].values()})
+    legs_books = sorted({s["book"] for s in a["sides"].values()})
+    data, rem, _ = fetch_event_odds(key, a["sport"], a["event_id"], markets, legs_books)
+    LAST_REMAINING["credits"] = rem or LAST_REMAINING["credits"]
+    if not data:
+        return None
+    fresh = []
+    for name, s in a["sides"].items():
+        price = None
+        for bm in data[0].get("bookmakers", []):
+            if bm["key"] != s["book"]:
+                continue
+            for mk in bm.get("markets", []):
+                if mk["key"] != s["raw_market"]:
+                    continue
+                for oc in mk.get("outcomes", []):
+                    if oc["name"] == name and oc.get("point") == s["point"] and oc.get("description") == s["desc"]:
+                        price = oc["price"]
+                        if oc.get("link"):
+                            s["link"] = oc["link"]
+        fresh.append(price)
+    return fresh
+
+
+def laptop_handle(args, key, a):
+    names = list(a["sides"])
+    sides = [a["sides"][n] for n in names]
+    print("\n" + "#" * 72)
+    print(f"NEW ARB: {a['event']} - {MARKET_NAMES.get(a['market'])} - {a['edge']:.2f}% edge")
+    alert_sound()
+    if args.demo:
+        prices = [s["price"] for s in sides]
+        print("Demo: skipping the live price recheck.")
+    else:
+        print("Re-checking both prices right now...")
+        prices = recheck(key, a, args.books)
+        if not prices or any(p is None for p in prices):
+            print("NO-GO: at least one price is no longer offered. Skipping.")
+            return
+    res = calc_stakes(prices, args.bankroll, [s["book"] for s in sides], args.round)
+    if res["min_profit"] <= 0:
+        print(f"NO-GO: the prices moved and the arb is gone (worst case ${res['min_profit']:.2f}). Skipping.")
+        return
+    print(f"GO: worst-case profit ${res['min_profit']:.2f} on ${res['total_out']:.2f}. Place these yourself:")
+    for n, s, p, st in zip(names, sides, prices, res["stakes"]):
+        book = IL_BOOKS.get(s["book"], (s["book"],))[0]
+        print(f"  {book:<14} ${st:>8.2f} on {fmt_side(n, s):<30} at {decimal_to_american(p)}")
+    urls = [side_url(s) for s in sides]
+    if all(urls):
+        print("Opening both bet slips side by side. Check the price and stake on each, then tap Place.")
+        print("Place the side that moves most first (usually the longer odds).")
+        open_side_by_side(urls)
+    else:
+        print("No web link for one of these books. Open it yourself.")
+    if args.ntfy:
+        send_ntfy(args.ntfy, a, res)
+
+
 def scan_once(args, key, books, seen):
     found = []
     if args.demo:
@@ -447,17 +584,26 @@ def scan_once(args, key, books, seen):
                 remaining = rem or remaining
                 batches.append((s, data))
         if remaining is not None:
+            LAST_REMAINING["credits"] = remaining
             print(f"API credits remaining this month: {remaining}")
     for sport, events in batches:
         found += find_arbs(events, sport, args.min_edge, args.live)
     found.sort(key=lambda a: -a["edge"])
     print(f"\nFound {len(found)} arb(s) at or above {args.min_edge}% edge "
           f"(bankroll ${args.bankroll:.0f}) - {dt.datetime.now():%I:%M %p}\n")
+    handled = 0
     for a in found:
+        if args.laptop and a["edge"] > args.max_edge:
+            continue  # almost always stale odds or a bad line
         res = print_arb(a, args.bankroll, args.round)
         log_csv(args.log, a, res)
         sig = (a["event"], a["market"], a["line"], tuple(sorted((n, s["book"], s["price"]) for n, s in a["sides"].items())))
-        if args.ntfy and sig not in seen and res["min_profit"] > 0:
+        if args.laptop:
+            if (sig not in seen and res["min_profit"] > 0 and a["edge"] <= args.max_edge
+                    and not a.get("live") and handled < 2):
+                handled += 1
+                laptop_handle(args, key, a)
+        elif args.ntfy and sig not in seen and res["min_profit"] > 0:
             send_ntfy(args.ntfy, a, res)
         seen.add(sig)
     if found:
@@ -493,12 +639,19 @@ def main():
     p.add_argument("--ntfy", metavar="TOPIC", help="Send phone alerts to this ntfy.sh topic")
     p.add_argument("--log", default="arbs_found.csv", help="CSV log file (default arbs_found.csv)")
     p.add_argument("--demo", action="store_true", help="Use built-in fake odds (no API key needed)")
+    p.add_argument("--laptop", action="store_true",
+                   help="Laptop assistant: beep on a new pregame arb, re-check both prices, and open both bet "
+                        "slips side by side. You still place every bet yourself.")
+    p.add_argument("--max-edge", type=float, default=8.0,
+                   help="Ignore edges above this %% in --laptop mode; they are almost always stale (default 8)")
     p.add_argument("--calc", nargs="+", metavar="ODDS",
                    help="Stake calculator only: give the odds for each side, e.g. --calc +150 -130")
     args = p.parse_args()
 
     if args.calc:
         return run_calc(args)
+    if args.laptop:
+        args.live = False  # pregame only: live odds move too fast to place both legs by hand
     if not args.demo and not args.key:
         sys.exit("No API key. Get a free one at https://the-odds-api.com, then run:\n"
                  "  python3 arb_scanner.py --key YOUR_KEY\n"
@@ -508,6 +661,11 @@ def main():
     while True:
         scan_once(args, args.key, args.books, seen)
         if not args.watch or args.demo:
+            break
+        rem = LAST_REMAINING["credits"]
+        need = len(args.sports) * len(args.markets) + (4 if args.laptop else 0)
+        if rem is not None and float(rem) < need:
+            print(f"\nStopping: {float(rem):.0f} credits left, and the next scan plus a recheck could need ~{need}.")
             break
         print(f"\nNext scan in {args.watch:g} min (Ctrl+C to stop)...\n")
         time.sleep(args.watch * 60)

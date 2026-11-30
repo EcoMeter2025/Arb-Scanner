@@ -137,3 +137,24 @@ If gambling ever stops feeling like math, call or text the Illinois helpline at 
 On a computer you can also just double-click the file to open it in a browser.
 
 It can't run as a Claude artifact, because artifact pages aren't allowed to call outside sites like the odds APIs.
+
+---
+
+## Laptop assistant (Windows)
+
+The laptop assistant watches for **pregame** arbs. When one appears it:
+1. Beeps.
+2. Re-checks both prices right then, which costs about 1 credit. If the arb is gone, it says NO-GO and skips it.
+3. On GO, it prints the exact stakes and opens both bet slips **side by side** in Chrome or Edge, so you can check each one and tap **Place** twice.
+
+**It never places a bet.** You check every slip and place each bet yourself. That keeps you inside the sportsbooks' rules, which ban bots and automated betting.
+
+**Setup (one time):**
+1. Install Python from python.org and tick **Add Python to PATH**.
+2. Put `arb_scanner.py` and `Start Arb Assistant.bat` in the same folder.
+3. In Chrome (or Edge), log in to DraftKings, FanDuel and Caesars, and install each site's **location check plugin** when it asks. Illinois sportsbooks won't let you bet from a laptop without it. Usually it's GeoComply's "PlayerLocationCheck".
+4. Double-click **Start Arb Assistant.bat**, paste your Odds API key, and leave the window open. Close the window to stop.
+
+**Credits:** each scan costs about 3 credits (NBA, NHL and NFL moneylines), plus about 1 for each recheck. That's 48 scans a day at every 30 minutes, so the free 500 credits last only about 3 days. The assistant stops on its own before it runs out. With just a few credits left, wait for the monthly reset or use the $30 plan. You can change the sports, books or interval by editing the last line of the .bat file in Notepad.
+
+Tips: place the side with the longer odds first, because it moves most. Bet slip links sometimes open only the game page; if so, tap the bet yourself.
