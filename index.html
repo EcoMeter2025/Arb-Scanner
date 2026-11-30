@@ -62,6 +62,12 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 .creditbar{margin:0 max(4vw,16px) 8px;padding:10px 12px;border-radius:6px;font-weight:700;background:var(--panel)}
 .creditbar.low{background:var(--red);color:#fff}
 .cost.over{color:var(--red)}
+.golink{color:var(--red);font-weight:700;text-decoration:none;display:inline-block;padding:4px 0}
+.chk{margin-top:8px}
+.check{margin-top:8px;display:grid;gap:8px}
+.ck{display:grid;gap:4px;font-size:14px;color:var(--ink)}
+.go,.nogo{font:800 20px Archivo;padding:8px 10px;border-radius:6px;color:#fff}
+.go{background:#0a7a3d}.nogo{background:var(--red)}
 .getkey{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:var(--red)}
 .prov{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 10px;margin:4px 0 6px;font-size:13px}
 .prov dt{color:var(--mute)}.prov dd{margin:0}
@@ -71,7 +77,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </style>
 </head>
 <body>
-<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 4 (Nov 30)</span></p></header>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 5 (Nov 30)</span></p></header>
 <div id="creditBar" class="creditbar" hidden></div>
 <main>
 <section>
@@ -111,7 +117,9 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
     <div class="row" style="margin-top:8px">
       <button class="btn ghost" type="button" id="demo">Try demo odds</button>
       <button class="btn ghost" type="button" id="auto">Auto-scan: off</button>
+      <button class="btn ghost" type="button" id="alerts">Alerts: off</button>
     </div>
+    <p class="small">Auto-scan and alerts only work while this page is open and your screen is on. For alerts with the app closed, run the Python scanner on a computer with --watch and --ntfy (see the guide).</p>
     <div id="status" role="status"></div>
   </form>
   <form id="calcForm" hidden>
@@ -264,7 +272,7 @@ function findArbs(events, sport, live){
         const gk = JSON.stringify([key, desc, line]);
         if (!groups.has(gk)) groups.set(gk, {key, sides:{}});
         const g = groups.get(gk).sides, cur = g[oc.name];
-        if (!cur || oc.price > cur.price) g[oc.name] = {price: oc.price, book: bm.key, point: pt, desc};
+        if (!cur || oc.price > cur.price) g[oc.name] = {price: oc.price, book: bm.key, point: pt, desc, link: oc.link || mk.link || bm.link || null};
       }
     }
     for (const {key, sides} of groups.values()) {
@@ -279,8 +287,18 @@ function findArbs(events, sport, live){
 }
 const sideLabel = (n, s) => (s.desc ? s.desc + " " : "") + n + (s.point == null ? "" : (n === "Over" || n === "Under") ? " " + s.point : " " + (s.point > 0 ? "+" : "") + s.point);
 
+// ---------- links to the sportsbook (opens the app if installed, otherwise the website)
+const HOME = {draftkings:"https://sportsbook.draftkings.com", fanduel:"https://sportsbook.fanduel.com", williamhill_us:"https://sportsbook.caesars.com/us/il/bet",
+  betmgm:"https://sports.il.betmgm.com", betrivers:"https://il.betrivers.com", fanatics:"https://sportsbook.fanatics.com", espnbet:"https://espnbet.com",
+  hardrockbet:"https://app.hardrock.bet", circa:"https://www.circasports.com"};
+function legLink(s){
+  const u = s.link ? String(s.link).replace(/\{state\}/gi, "il") : HOME[s.book];
+  return u && /^https:\/\//i.test(u) ? u : null;
+}
+const sig = a => a.event + "|" + a.market + "|" + Object.entries(a.sides).map(([n, x]) => n + x.book + x.price + (x.point ?? "")).join(",");
+
 // ---------- render
-let lastArbs = null;
+let lastArbs = null, shown = [];
 function render(all){
   lastArbs = all;
   const bank = num("bankroll"), r = num("round"), minE = num("minEdge");
@@ -288,7 +306,8 @@ function render(all){
   const near = all.filter(a => a.edge < minE).sort((a,b) => b.edge - a.edge)[0];
   $("boardTitle").textContent = arbs.length ? `${arbs.length} arb${arbs.length>1?"s":""} found` : "No arbs right now";
   if (!arbs.length) { $("board").innerHTML = `<p class="empty">Nothing at or above ${esc(minE)}% edge.${near ? ` Closest: ${esc(near.event)}, ${esc(mname(near.market))}, ${esc(Math.abs(near.edge).toFixed(2))}% ${near.edge<0?"short":"edge"}.` : ""} Arbs appear in short windows when lines move, so scan again later.</p>`; return; }
-  $("board").innerHTML = arbs.map(a => {
+  shown = arbs;
+  $("board").innerHTML = arbs.map((a, idx) => {
     const names = Object.keys(a.sides), ss = names.map(n => a.sides[n]);
     const res = stakes(ss.map(s => s.price), bank, ss.map(s => s.book), r);
     const t = new Date(a.start).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"});
@@ -297,11 +316,61 @@ function render(all){
       <div><div class="ev">${esc(a.event)}</div><div class="meta">${esc(sportName(a.sport))} · ${esc(mname(a.market))} · ${a.live?"LIVE":esc(t)}</div>
       ${a.edge>8?'<div class="warn">Very high edge: probably stale odds or a bad line. Double-check.</div>':""}
       ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}</div>
-      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br><span class="bk">${esc((BOOKS[ss[i].book]||[ss[i].book])[0])}</span>${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
+      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLink(ss[i]) ? `<a class="bk golink" href="${esc(legLink(ss[i]))}" target="_blank" rel="noopener">Open in ${esc((BOOKS[ss[i].book]||[ss[i].book])[0])} &#8599;</a>` : `<span class="bk">${esc((BOOKS[ss[i].book]||[ss[i].book])[0])}</span>`}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
       <div class="tot">Total out $${esc(res.out.toFixed(2))}, worst-case profit $${esc(res.min.toFixed(2))} after rounding and fees</div>
+      <div class="tot"><button type="button" class="btn ghost chk" data-i="${idx}">Still good? Check current odds</button>
+        <div class="check" id="chk${idx}" hidden>
+          <p class="small">Type the odds each app shows right now:</p>
+          ${names.map((n,i) => `<label class="ck">${esc(sideLabel(n, ss[i]))} at ${esc((BOOKS[ss[i].book]||[ss[i].book])[0])}<input type="text" data-arb="${idx}" data-leg="${i}" value="${esc(toAm(ss[i].price))}"></label>`).join("")}
+          <div class="verdict" id="ver${idx}"></div>
+        </div></div>
     </article>`;
   }).join("");
 }
+
+// ---------- "still good?" check
+function recheck(idx){
+  const a = shown[idx]; if (!a) return;
+  const names = Object.keys(a.sides), ss = names.map(n => a.sides[n]);
+  const ins = [...document.querySelectorAll(`input[data-arb="${idx}"]`)].sort((x,y) => x.dataset.leg - y.dataset.leg);
+  const odds = ins.map(i => toDec(i.value));
+  const box = $("ver" + idx);
+  if (odds.some(o => !o)) { box.innerHTML = '<p class="small">Enter odds like +150 or -130 for every leg.</p>'; return; }
+  const res = stakes(odds, num("bankroll"), ss.map(s => s.book), num("round"));
+  const go = res.min > 0;
+  box.innerHTML = `<div class="${go ? "go" : "nogo"}">${go ? "GO" : "NO-GO"}: worst case ${res.min >= 0 ? "+" : "-"}$${Math.abs(res.min).toFixed(2)}</div>` +
+    (go ? names.map((n,i) => `<div class="small">Bet <b>$${res.st[i].toFixed(res.st[i]%1?2:0)}</b> on ${esc(sideLabel(n, ss[i]))} at ${esc(toAm(odds[i]))}</div>`).join("")
+        : '<p class="small">The odds moved and the arb is gone. Do not bet it.</p>');
+}
+$("board").addEventListener("click", e => {
+  const b = e.target.closest(".chk"); if (!b) return;
+  const box = $("chk" + b.dataset.i); box.hidden = !box.hidden; if (!box.hidden) recheck(Number(b.dataset.i));
+});
+$("board").addEventListener("input", e => { if (e.target.dataset.arb !== undefined) recheck(Number(e.target.dataset.arb)); });
+
+// ---------- alerts (only while this page is open)
+let alertsOn = false; const seen = new Set(store.get("seen", []));
+$("alerts").addEventListener("click", async () => {
+  alertsOn = !alertsOn;
+  if (alertsOn && "Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (e) {} }
+  $("alerts").textContent = alertsOn ? "Alerts: on" : "Alerts: off";
+  if (alertsOn && !store.get("auto", 0)) status("Alerts are on. Also turn on Auto-scan so the app checks on its own.");
+});
+function beep(){ try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain();
+  o.frequency.value = 880; o.connect(g); g.connect(c.destination); g.gain.value = .15; o.start(); o.stop(c.currentTime + .4); } catch (e) {} }
+function alertNew(arbs){
+  const minE = num("minEdge"), bank = num("bankroll"), r = num("round");
+  const fresh = arbs.filter(a => !a.live && a.edge >= minE && a.edge <= 8 && !seen.has(sig(a)) &&
+    stakes(Object.values(a.sides).map(s => s.price), bank, Object.values(a.sides).map(s => s.book), r).min > 0);
+  fresh.forEach(a => seen.add(sig(a))); store.set("seen", [...seen].slice(-300));
+  if (!alertsOn || !fresh.length) return;
+  const top = fresh.sort((x,y) => y.edge - x.edge)[0];
+  const msg = `${top.event}: ${mname(top.market)}, ${top.edge.toFixed(2)}% edge` + (fresh.length > 1 ? ` (+${fresh.length - 1} more)` : "");
+  beep(); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+  try { if ("Notification" in window && Notification.permission === "granted") new Notification("New arb found", {body: msg}); } catch (e) {}
+  document.title = "(" + fresh.length + ") New arb - Arb Scanner";
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = "Arb Scanner"; });
 
 // ---------- API
 async function get(path, params){
@@ -415,11 +484,13 @@ async function opticScan(key, sport, books, maxGames, live){
   return out;
 }
 
-async function scan(){
+async function scan(auto){
   const key = $("key").value.trim(); if (!key) { status("Paste your Odds API key first, or press Try demo odds."); $("key").focus(); return; }
   const books = picked("book"), sports = picked("sport"), markets = picked("market"), deep = deepMarkets(), live = $("live").checked;
   estimate();
   if (prov() === "oddsapi" && credits !== null && lastEstimate > Number(credits) && !confirmArmed) {
+    if (auto) { clearInterval(timer); store.set("auto", 0); $("auto").textContent = "Auto-scan: off";
+      status(`Auto-scan stopped: a scan could cost ${lastEstimate} credits and you have ${Math.round(credits)} left.`); return; }
     confirmArmed = true; $("go").textContent = "Scan anyway";
     status(`This scan can cost up to ${lastEstimate} credits and you have ${Math.round(credits)} left. Tap Scan anyway to go ahead, or trim sports or Deep scan.`); return; }
   confirmArmed = false; $("go").textContent = "Scan now";
@@ -436,7 +507,7 @@ async function scan(){
     status("Checking which sports are in season (free)...");
     const active = new Set((await get("/sports", {apiKey:key}) || []).filter(s => s.active).map(s => s.key));
     const run = sports.filter(s => active.has(s));
-    const base = {apiKey:key, bookmakers: books.filter(b => b !== "circa").join(","), oddsFormat:"decimal"};
+    const base = {apiKey:key, bookmakers: books.filter(b => b !== "circa").join(","), oddsFormat:"decimal", includeLinks:"true"};
     for (const s of run) {
       if (markets.length) { status(`Scanning ${sportName(s)}...`);
         found.push(...findArbs(await get(`/sports/${s}/odds`, {...base, markets: markets.join(",")}) || [], s, live)); }
@@ -451,7 +522,7 @@ async function scan(){
     }
     const skipped = sports.length - run.length;
     status(`Done at ${new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}.` + (skipped ? ` ${skipped} sport(s) out of season, skipped.` : ""));
-    showQuota(); render(found);
+    showQuota(); render(found); alertNew(found);
   } catch (e) { status(e.message); }
   $("go").disabled = false;
 }
@@ -462,7 +533,7 @@ $("auto").addEventListener("click", () => {
   const steps = [0, 15, 30, 60], cur = store.get("auto", 0), next = steps[(steps.indexOf(cur)+1) % steps.length];
   store.set("auto", next); clearInterval(timer);
   $("auto").textContent = next ? `Auto-scan: every ${next} min` : "Auto-scan: off";
-  if (next) timer = setInterval(scan, next*60000);
+  if (next) timer = setInterval(() => scan(true), next*60000);
 });
 store.set("auto", 0);
 
