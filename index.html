@@ -64,6 +64,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 .cost.over{color:var(--red)}
 .golink{color:var(--red);font-weight:700;text-decoration:none;display:inline-block;padding:8px 4px;min-height:36px}
 #hiddenNote .btn{margin-top:10px;width:auto}
+.cp{font:600 13px Archivo;border:1px solid var(--line);background:none;color:var(--ink);border-radius:999px;padding:8px 10px;min-height:36px;margin-top:4px}
 .chk{margin-top:8px}
 .check{margin-top:8px;display:grid;gap:8px}
 .ck{display:grid;gap:4px;font-size:14px;color:var(--ink)}
@@ -78,7 +79,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </style>
 </head>
 <body>
-<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 6 (Nov 30)</span></p></header>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 7 (Nov 30)</span></p></header>
 <div id="creditBar" class="creditbar" hidden></div>
 <main>
 <section>
@@ -121,6 +122,10 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
       <button class="btn ghost" type="button" id="auto">Auto-scan: off</button>
       <button class="btn ghost" type="button" id="alerts">Alerts: off</button>
     </div>
+    <details class="small"><summary>Links not opening the bet?</summary>
+      <p>On iPhone, a link only opens the sportsbook app if iPhone still allows that app to take its links. If you ever tapped the little site name at the top right inside the app, or picked "Open in Safari", iPhone remembers that and stops sending links to the app. To fix it, press and hold a Bet slip or Game link and choose <b>Open in DraftKings</b> (or FanDuel). That turns it back on.</p>
+      <p>Links also work best from Safari itself, not from a home-screen icon, and with the sportsbook app fully closed first. If a link still only opens the app's home screen, tap Copy and paste the name into the app's search.</p>
+    </details>
     <p class="small">Auto-scan and alerts only work while this page is open and your screen is on. For alerts with the app closed, run the Python scanner on a computer with --watch and --ntfy (see the guide).</p>
     <div id="status" role="status"></div>
   </form>
@@ -295,12 +300,13 @@ const HOME = {draftkings:"https://sportsbook.draftkings.com", fanduel:"https://s
   betmgm:"https://sports.il.betmgm.com", betrivers:"https://il.betrivers.com", fanatics:"https://sportsbook.fanatics.com", espnbet:"https://espnbet.com",
   hardrockbet:"https://app.hardrock.bet", circa:"https://www.circasports.com"};
 const safeUrl = u => { u = u ? String(u).replace(/\{state\}/gi, "il") : ""; return /^https:\/\//i.test(u) ? u : null; };
-function legLinks(s){
+function legLinks(s, find){
   const name = (BOOKS[s.book] || [s.book])[0], out = [];
   const slip = safeUrl(s.link), game = safeUrl(s.game);
   if (slip) out.push(`<a class="golink" href="${esc(slip)}" target="_blank" rel="noopener">Bet slip &#8599;</a>`);
   if (game) out.push(`<a class="golink" href="${esc(game)}" target="_blank" rel="noopener">Game &#8599;</a>`);
   if (!out.length && safeUrl(HOME[s.book])) out.push(`<a class="golink" href="${esc(HOME[s.book])}" target="_blank" rel="noopener">${esc(name)} home &#8599;</a> <span class="small">(no game link from this book)</span>`);
+  out.push(`<button type="button" class="cp" data-copy="${esc(find)}">Copy &ldquo;${esc(find)}&rdquo;</button>`);
   return `<span class="bk">${esc(name)}</span> ` + out.join(" &middot; ");
 }
 const sig = a => a.event + "|" + a.market + "|" + Object.entries(a.sides).map(([n, x]) => n + x.book + x.price + (x.point ?? "")).join(",");
@@ -327,7 +333,7 @@ function render(all){
       <div><div class="ev">${esc(a.event)}</div><div class="meta">${esc(sportName(a.sport))} · ${esc(mname(a.market))} · ${a.live?"LIVE":esc(t)}</div>
       ${a.edge>8?'<div class="warn">Very high edge: probably stale odds or a bad line. Double-check.</div>':""}
       ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}</div>
-      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLinks(ss[i])}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
+      <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLinks(ss[i], ss[i].desc || (n === "Over" || n === "Under" || n === "Yes" || n === "No" || n === "Draw" ? a.event.split(" @ ")[1] : n))}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
       <div class="tot">Total out $${esc(res.out.toFixed(2))}, worst-case profit $${esc(res.min.toFixed(2))} after rounding and fees</div>
       <div class="tot"><button type="button" class="btn ghost chk" data-i="${idx}">Still good? Check current odds</button>
         <div class="check" id="chk${idx}" hidden>
@@ -339,6 +345,11 @@ function render(all){
   }).join("");
 }
 
+$("board").addEventListener("click", async e => {
+  const b = e.target.closest(".cp"); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied. Paste it in the app's search"; }
+  catch (err) { b.textContent = "Copy didn't work. Search for: " + b.dataset.copy; }
+});
 $("hiddenNote").addEventListener("click", e => { if (e.target.id === "toggleHidden") { showHidden = !showHidden; render(lastArbs); } });
 
 // ---------- "still good?" check
