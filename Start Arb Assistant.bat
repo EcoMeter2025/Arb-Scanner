@@ -1,5 +1,6 @@
 @echo off
 REM Arb Scanner laptop assistant. Double-click to start. Close this window to stop.
+REM To size bets to your account balances, add e.g.  --balance fanduel=100 draftkings=250  to the python line below.
 cd /d "%~dp0"
 if "%ODDS_API_KEY%"=="" set /p ODDS_API_KEY=Paste your Odds API key and press Enter: 
 echo.

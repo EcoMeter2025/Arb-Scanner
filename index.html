@@ -79,7 +79,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </style>
 </head>
 <body>
-<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 7 (Nov 30)</span></p></header>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 8 (Nov 30)</span></p></header>
 <div id="creditBar" class="creditbar" hidden></div>
 <main>
 <section>
@@ -106,6 +106,10 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
       </div>
     </fieldset>
     <fieldset><legend>Books you have accounts at</legend><div class="chips" id="books"></div></fieldset>
+    <fieldset><legend>Money in each account (optional)</legend>
+      <div class="row" id="balances"></div>
+      <div class="small">Bets are sized down so no bet is more than what you have at that book. Leave blank for no limit.</div>
+    </fieldset>
     <fieldset><legend>Sports</legend><div class="chips" id="sports"></div></fieldset>
     <fieldset><legend>Main markets (1 credit each per sport)</legend><div class="chips" id="markets"></div></fieldset>
     <fieldset><legend>Deep scan, game by game (1 credit per market per game)</legend>
@@ -172,6 +176,7 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {get(k,d){try{const v=localStorage.getItem("arb_"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("arb_"+k,JSON.stringify(v))}catch(e){}}};
 
+let balances = store.get("balances", {});
 let credits = store.get("credits", null), used = store.get("used", null), lastEstimate = 0, confirmArmed = false;
 const chips = (el, items, name, checked) => {
   $(el).innerHTML = items.map(([k,l]) => `<label><input type="checkbox" name="${name}" value="${k}" ${checked.includes(k)?"checked":""}> ${esc(l)}</label>`).join("");
@@ -228,6 +233,8 @@ function estimate(){
   $("estimate").textContent = `Cost: up to ${main + deep} credits per scan` + (d.length ? ` (${main} main + up to ${deep} deep; only markets with odds are charged)` : "") + (mult > 1 ? `. ${picked("book").length} books = ${mult}x cost (each 10 books counts as a region)` : "") + ". Out-of-season sports are skipped free." + (prov() === "oddsapi" && credits ? ` You have ${Math.round(credits)} left.` : prov() !== "oddsapi" ? " (Estimate is for The Odds API only.)" : "");
 }
 document.addEventListener("change", e => {
+  if (e.target === document || e.target.name === "book") drawBalances();
+  if (e.target.dataset && e.target.dataset.bal) { const v = parseFloat(e.target.value); if (v > 0) balances[e.target.dataset.bal] = v; else delete balances[e.target.dataset.bal]; store.set("balances", balances); if (lastArbs) render(lastArbs); }
   confirmArmed = false; $("go").textContent = "Scan now";
   store.set("books", picked("book")); store.set("sports", picked("sport")); store.set("markets", picked("market")); store.set("deep", picked("deep"));
   for (const id of ["bankroll","minEdge","round","maxGames","maxEdge"]) store.set(id, $(id).value);
@@ -236,13 +243,32 @@ document.addEventListener("change", e => {
   if (["bankroll","round","minEdge","maxEdge"].includes(e.target.id) && lastArbs) render(lastArbs);
 });
 document.addEventListener("input", e => { if (e.target.closest("#calcForm")) calc(); });
-estimate(); showQuota();
+estimate(); showQuota(); drawBalances();
 
 // ---------- odds math (same as arb_scanner.py)
 const toDec = s => { const t = String(s).trim(); if (!t) return null; const n = parseFloat(t); if (isNaN(n)) return null;
   if (/^[+-]/.test(t) || Math.abs(n) >= 100) return n >= 100 ? 1 + n/100 : n <= -100 ? 1 + 100/Math.abs(n) : null; return n > 1 ? n : null; };
 const toAm = d => d >= 2 ? "+" + Math.round((d-1)*100) : String(Math.round(-100/(d-1)));
 const fee = (b, stake) => { const x = BOOKS[b]; if (!x) return 0; return x[2] !== null && stake >= x[2] ? 0 : x[1]; };
+function sized(odds, books){
+  const want = num("bankroll"), r = num("round");
+  let bank = want, res = stakes(odds, bank, books, r);
+  for (let k = 0; k < 400; k++) {
+    const need = {}; books.forEach((b, i) => need[b] = (need[b] || 0) + res.st[i] + res.fees[i]);
+    const over = Object.keys(need).filter(b => balances[b] > 0 && need[b] > balances[b] + 1e-9);
+    if (!over.length) break;
+    const ratio = Math.min(...over.map(b => balances[b] / need[b]));
+    bank = Math.max(0, Math.min(bank * ratio, bank - (r || .5)));
+    if (bank <= 0) break;
+    res = stakes(odds, bank, books, r);
+  }
+  res.capped = bank < want; res.small = res.capped && res.min > 0 && res.min < 1;
+  return res;
+}
+function drawBalances(){
+  $("balances").innerHTML = picked("book").filter(b => BOOKS[b]).map(b =>
+    `<label>${esc(BOOKS[b][0])} $<input type="number" min="0" step="1" inputmode="decimal" data-bal="${b}" value="${balances[b] > 0 ? esc(balances[b]) : ""}" placeholder="no limit"></label>`).join("");
+}
 function stakes(odds, bank, books, r){
   const inv = odds.map(d => 1/d), T = inv.reduce((a,b)=>a+b,0);
   const exact = inv.map(i => bank*i/T);
@@ -326,13 +352,15 @@ function render(all){
   shown = arbs;
   $("board").innerHTML = arbs.map((a, idx) => {
     const names = Object.keys(a.sides), ss = names.map(n => a.sides[n]);
-    const res = stakes(ss.map(s => s.price), bank, ss.map(s => s.book), r);
+    const res = sized(ss.map(s => s.price), ss.map(s => s.book));
     const t = new Date(a.start).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit"});
     return `<article class="arb">
       <div><div class="profit ${res.min<=0?"bad":""}">${res.min>=0?"+":"-"}$${esc(Math.abs(res.min).toFixed(2))}</div><div class="edge">${esc(a.edge.toFixed(2))}% edge</div></div>
       <div><div class="ev">${esc(a.event)}</div><div class="meta">${esc(sportName(a.sport))} · ${esc(mname(a.market))} · ${a.live?"LIVE":esc(t)}</div>
       ${a.edge>8?'<div class="warn">Very high edge: probably stale odds or a bad line. Double-check.</div>':""}
-      ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}</div>
+      ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}
+      ${res.capped?`<div class="meta">Sized down to fit your account balances: $${esc(res.out.toFixed(2))} total.</div>`:""}
+      ${res.small?'<div class="warn">Too small to be worth it after sizing down. Add money to the book that is limiting it.</div>':""}</div>
       <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLinks(ss[i], ss[i].desc || (n === "Over" || n === "Under" || n === "Yes" || n === "No" || n === "Draw" ? a.event.split(" @ ")[1] : n))}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
       <div class="tot">Total out $${esc(res.out.toFixed(2))}, worst-case profit $${esc(res.min.toFixed(2))} after rounding and fees</div>
       <div class="tot"><button type="button" class="btn ghost chk" data-i="${idx}">Still good? Check current odds</button>
@@ -360,8 +388,8 @@ function recheck(idx){
   const odds = ins.map(i => toDec(i.value));
   const box = $("ver" + idx);
   if (odds.some(o => !o)) { box.innerHTML = '<p class="small">Enter odds like +150 or -130 for every leg.</p>'; return; }
-  const res = stakes(odds, num("bankroll"), ss.map(s => s.book), num("round"));
-  const go = res.min > 0;
+  const res = sized(odds, ss.map(s => s.book));
+  const go = res.min > 0 && !res.small;
   box.innerHTML = `<div class="${go ? "go" : "nogo"}">${go ? "GO" : "NO-GO"}: worst case ${res.min >= 0 ? "+" : "-"}$${Math.abs(res.min).toFixed(2)}</div>` +
     (go ? names.map((n,i) => `<div class="small">Bet <b>$${res.st[i].toFixed(res.st[i]%1?2:0)}</b> on ${esc(sideLabel(n, ss[i]))} at ${esc(toAm(odds[i]))}</div>`).join("")
         : '<p class="small">The odds moved and the arb is gone. Do not bet it.</p>');
@@ -385,7 +413,7 @@ function beep(){ try { const c = new (window.AudioContext || window.webkitAudioC
 function alertNew(arbs){
   const minE = num("minEdge"), bank = num("bankroll"), r = num("round");
   const fresh = arbs.filter(a => !a.live && a.edge >= minE && a.edge <= (num("maxEdge") || 8) && !seen.has(sig(a)) &&
-    stakes(Object.values(a.sides).map(s => s.price), bank, Object.values(a.sides).map(s => s.book), r).min > 0);
+    sized(Object.values(a.sides).map(s => s.price), Object.values(a.sides).map(s => s.book)).min > 0);
   fresh.forEach(a => seen.add(sig(a))); store.set("seen", [...seen].slice(-300));
   if (!alertsOn || !fresh.length) return;
   const top = fresh.sort((x,y) => y.edge - x.edge)[0];

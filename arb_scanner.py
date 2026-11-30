@@ -117,6 +117,35 @@ def calc_stakes(decimal_odds, bankroll, books=None, round_to=1.0):
     }
 
 
+BALANCES = {}          # book key -> $ available, from --balance
+MIN_WORTH = 1.00       # below this worst-case profit, a capped arb is called "too small"
+
+
+def sized_stakes(prices, books, bankroll, round_to):
+    """Like calc_stakes, but shrinks the whole bet so no leg (plus its fee) is more than
+    what you have at that book. Keeps the arb's proportions, so it stays an arb."""
+    res = calc_stakes(prices, bankroll, books, round_to)
+    if not BALANCES:
+        res["capped"] = False
+        return res
+    bank = bankroll
+    for _ in range(400):
+        per_book = {}
+        for b, st, fee in zip(books, res["stakes"], res["fees"]):
+            per_book[b] = per_book.get(b, 0) + st + fee
+        over = [b for b, need in per_book.items() if b in BALANCES and need > BALANCES[b] + 1e-9]
+        if not over:
+            break
+        ratio = min(BALANCES[b] / per_book[b] for b in over)
+        bank = max(0.0, min(bank * ratio, bank - (round_to or 0.5)))
+        if bank <= 0:
+            break
+        res = calc_stakes(prices, bank, books, round_to)
+    res["capped"] = bank < bankroll
+    res["bank"] = bank
+    return res
+
+
 # ---------------------------------------------------------------- API
 
 def api_get(path, params):
@@ -306,8 +335,7 @@ def fmt_side(name, s):
 def print_arb(a, bankroll, round_to):
     names = list(a["sides"].keys())
     sides = [a["sides"][n] for n in names]
-    res = calc_stakes([s["price"] for s in sides], bankroll,
-                      [s["book"] for s in sides], round_to)
+    res = sized_stakes([s["price"] for s in sides], [s["book"] for s in sides], bankroll, round_to)
     local_start = a["start"].astimezone()
     flag = "  ⚠ VERY HIGH, likely stale or a bad line, double-check!" if a["edge"] > SUSPICIOUS_PROFIT_PCT else ""
     print("=" * 72)
@@ -322,6 +350,10 @@ def print_arb(a, bankroll, round_to):
               f' {decimal_to_american(s["price"]):>5}  -> pays ${pay:.2f}')
     print(f'  Total out ${res["total_out"]:.2f}  |  Guaranteed profit at least '
           f'${res["min_profit"]:.2f} after rounding and fees')
+    if res.get("capped"):
+        print(f'  Sized down to fit your book balances (was ${bankroll:.0f}, now ${res["total_out"]:.2f} total).')
+        if 0 < res["min_profit"] < MIN_WORTH:
+            print(f'  Too small to be worth it after sizing down (under ${MIN_WORTH:.2f}). Add money to the book that is limiting it.')
     if res["min_profit"] <= 0:
         print("  ✗ Rounding/fees wipe out the profit at this bankroll. Skip, or use a bigger bankroll.")
     return res
@@ -524,7 +556,13 @@ def laptop_handle(args, key, a):
         if not prices or any(p is None for p in prices):
             print("NO-GO: at least one price is no longer offered. Skipping.")
             return
-    res = calc_stakes(prices, args.bankroll, [s["book"] for s in sides], args.round)
+    res = sized_stakes(prices, [s["book"] for s in sides], args.bankroll, args.round)
+    if res.get("capped"):
+        print(f"Sized down to fit your book balances: ${res['total_out']:.2f} total instead of ${args.bankroll:.0f}.")
+        if 0 < res["min_profit"] < MIN_WORTH:
+            print(f"NO-GO: after sizing down to your balances the profit is only ${res['min_profit']:.2f}. "
+                  "Add money to the book that is limiting it.")
+            return
     if res["min_profit"] <= 0:
         print(f"NO-GO: the prices moved and the arb is gone (worst case ${res['min_profit']:.2f}). Skipping.")
         return
@@ -639,6 +677,9 @@ def main():
     p.add_argument("--ntfy", metavar="TOPIC", help="Send phone alerts to this ntfy.sh topic")
     p.add_argument("--log", default="arbs_found.csv", help="CSV log file (default arbs_found.csv)")
     p.add_argument("--demo", action="store_true", help="Use built-in fake odds (no API key needed)")
+    p.add_argument("--balance", nargs="+", metavar="BOOK=AMOUNT", default=[],
+                   help="Money available at each book, e.g. --balance fanduel=82 draftkings=240. "
+                        "Stakes are sized down so no bet is bigger than that book's balance.")
     p.add_argument("--laptop", action="store_true",
                    help="Laptop assistant: beep on a new pregame arb, re-check both prices, and open both bet "
                         "slips side by side. You still place every bet yourself.")
@@ -648,6 +689,14 @@ def main():
                    help="Stake calculator only: give the odds for each side, e.g. --calc +150 -130")
     args = p.parse_args()
 
+    for item in args.balance:
+        try:
+            b, amt = item.split("=", 1)
+            BALANCES[b.strip().lower()] = float(amt.replace("$", ""))
+        except ValueError:
+            sys.exit(f"Couldn't read --balance {item!r}. Use the form fanduel=82")
+    if BALANCES:
+        print("Book balances: " + ", ".join(f"{IL_BOOKS.get(b, (b,))[0]} ${v:.2f}" for b, v in BALANCES.items()))
     if args.calc:
         return run_calc(args)
     if args.laptop:

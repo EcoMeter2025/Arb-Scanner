@@ -158,3 +158,5 @@ The laptop assistant watches for **pregame** arbs. When one appears it:
 **Credits:** each scan costs about 3 credits (NBA, NHL and NFL moneylines), plus about 1 for each recheck. That's 48 scans a day at every 30 minutes, so the free 500 credits last only about 3 days. The assistant stops on its own before it runs out. With just a few credits left, wait for the monthly reset or use the $30 plan. You can change the sports, books or interval by editing the last line of the .bat file in Notepad.
 
 Tips: place the side with the longer odds first, because it moves most. Bet slip links sometimes open only the game page; if so, tap the bet yourself.
+
+**Account balances:** add `--balance fanduel=100 draftkings=250` (with your real amounts) to the python line in the .bat file. Bets are then sized down so no bet is bigger than what's in that account. The arb stays an arb, just smaller. If the profit ends up under $1, it says "too small". In the phone app, fill in "Money in each account". Update the numbers whenever your balances change.
