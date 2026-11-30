@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Arb Scanner</title>
@@ -57,6 +59,9 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 .leg .fee{color:var(--red);font-size:12px}
 .tot{grid-column:1/-1;font-size:13px;color:var(--mute)}
 .empty{padding:32px 0;color:var(--mute)}
+.creditbar{margin:0 max(4vw,16px) 8px;padding:10px 12px;border-radius:6px;font-weight:700;background:var(--panel)}
+.creditbar.low{background:var(--red);color:#fff}
+.cost.over{color:var(--red)}
 .getkey{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:var(--red)}
 .prov{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 10px;margin:4px 0 6px;font-size:13px}
 .prov dt{color:var(--mute)}.prov dd{margin:0}
@@ -66,7 +71,8 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </style>
 </head>
 <body>
-<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand.</p></header>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 4 (Nov 30)</span></p></header>
+<div id="creditBar" class="creditbar" hidden></div>
 <main>
 <section>
   <div class="tabs" role="tablist">
@@ -150,7 +156,7 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {get(k,d){try{const v=localStorage.getItem("arb_"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("arb_"+k,JSON.stringify(v))}catch(e){}}};
 
-let credits = store.get("credits", null), used = store.get("used", null);
+let credits = store.get("credits", null), used = store.get("used", null), lastEstimate = 0, confirmArmed = false;
 const chips = (el, items, name, checked) => {
   $(el).innerHTML = items.map(([k,l]) => `<label><input type="checkbox" name="${name}" value="${k}" ${checked.includes(k)?"checked":""}> ${esc(l)}</label>`).join("");
 };
@@ -201,9 +207,12 @@ function estimate(){
   const deepSports = s.filter(x => DEEP_SPORTS.includes(x)).length;
   const mult = Math.max(1, Math.ceil(picked("book").filter(b => b !== "circa").length / 10)); // every 10 books = 1 region
   const main = s.length * m.length * mult, deep = deepSports * Math.max(1, num("maxGames")) * d.length * mult;
+  lastEstimate = main + deep;
+  $("estimate").classList.toggle("over", prov() === "oddsapi" && credits !== null && lastEstimate > Number(credits));
   $("estimate").textContent = `Cost: up to ${main + deep} credits per scan` + (d.length ? ` (${main} main + up to ${deep} deep; only markets with odds are charged)` : "") + (mult > 1 ? `. ${picked("book").length} books = ${mult}x cost (each 10 books counts as a region)` : "") + ". Out-of-season sports are skipped free." + (prov() === "oddsapi" && credits ? ` You have ${Math.round(credits)} left.` : prov() !== "oddsapi" ? " (Estimate is for The Odds API only.)" : "");
 }
 document.addEventListener("change", e => {
+  confirmArmed = false; $("go").textContent = "Scan now";
   store.set("books", picked("book")); store.set("sports", picked("sport")); store.set("markets", picked("market")); store.set("deep", picked("deep"));
   for (const id of ["bankroll","minEdge","round","maxGames"]) store.set(id, $(id).value);
   if (e.target.id === "key") store.set("key_" + prov(), $("key").value.trim());
@@ -211,7 +220,7 @@ document.addEventListener("change", e => {
   if (["bankroll","round","minEdge"].includes(e.target.id) && lastArbs) render(lastArbs);
 });
 document.addEventListener("input", e => { if (e.target.closest("#calcForm")) calc(); });
-estimate();
+estimate(); showQuota();
 
 // ---------- odds math (same as arb_scanner.py)
 const toDec = s => { const t = String(s).trim(); if (!t) return null; const n = parseFloat(t); if (isNaN(n)) return null;
@@ -308,7 +317,12 @@ async function get(path, params){
   return resp.json();
 }
 const status = t => $("status").textContent = t;
-function showQuota(){ $("credits").textContent = prov() === "oddsapi" && credits ? `${Math.round(credits)} credits left` + (used ? `, ${Math.round(used)} used this month` : "") : ""; }
+function showQuota(){
+  const bar = $("creditBar");
+  if (prov() === "oddsapi" && credits !== null) { const left = Math.round(credits), tot = left + Math.round(used || 0);
+    bar.hidden = false; bar.classList.toggle("low", left < 100);
+    bar.textContent = `${left} of ${tot || "?"} credits left this month` + (left < 100 ? ". Running low: use fewer sports, or turn off Deep scan." : "");
+  } else bar.hidden = true; $("credits").textContent = prov() === "oddsapi" && credits ? `${Math.round(credits)} credits left` + (used ? `, ${Math.round(used)} used this month` : "") : ""; }
 
 async function getJSON(url){
   let resp;
@@ -404,6 +418,11 @@ async function opticScan(key, sport, books, maxGames, live){
 async function scan(){
   const key = $("key").value.trim(); if (!key) { status("Paste your Odds API key first, or press Try demo odds."); $("key").focus(); return; }
   const books = picked("book"), sports = picked("sport"), markets = picked("market"), deep = deepMarkets(), live = $("live").checked;
+  estimate();
+  if (prov() === "oddsapi" && credits !== null && lastEstimate > Number(credits) && !confirmArmed) {
+    confirmArmed = true; $("go").textContent = "Scan anyway";
+    status(`This scan can cost up to ${lastEstimate} credits and you have ${Math.round(credits)} left. Tap Scan anyway to go ahead, or trim sports or Deep scan.`); return; }
+  confirmArmed = false; $("go").textContent = "Scan now";
   if (books.filter(b => prov() !== "oddsapi" || b !== "circa").length < 2) { status("Pick at least 2 books. An arb needs two different books."); return; }
   $("go").disabled = true; const found = [];
   try {
