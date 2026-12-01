@@ -64,6 +64,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 .cost.over{color:var(--red)}
 .golink{color:var(--red);font-weight:700;text-decoration:none;display:inline-block;padding:8px 4px;min-height:36px}
 #hiddenNote .btn{margin-top:10px;width:auto}
+.mkt{margin-top:6px;padding:8px 10px;border-radius:6px;background:#ffb40022;border:1px solid #ffb400;font-size:14px}
 .cp{font:600 13px Archivo;border:1px solid var(--line);background:none;color:var(--ink);border-radius:999px;padding:8px 10px;min-height:36px;margin-top:4px}
 .chk{margin-top:8px}
 .check{margin-top:8px;display:grid;gap:8px}
@@ -79,7 +80,7 @@ select,input[type=text],input[type=password],input[type=number]{width:100%;font:
 </style>
 </head>
 <body>
-<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 8 (Nov 30)</span></p></header>
+<header><h1>Arb Scanner</h1><p>Finds sure bets across your books. You place them by hand. <span class="small">Version 9 (Dec 1)</span></p></header>
 <div id="creditBar" class="creditbar" hidden></div>
 <main>
 <section>
@@ -283,12 +284,38 @@ function stakes(odds, bank, books, r){
 const BASE = {h2h:"Moneyline",btts:"Both teams to score",h2h_ot:"Moneyline incl. OT",spreads:"Spread",totals:"Total",team_totals:"Team total",h2h_3_way:"3-way moneyline",overtime:"Overtime yes/no",total_tds:"Total touchdowns",odd_even:"Odd/even"};
 const PER = {q1:"1st quarter",q2:"2nd quarter",q3:"3rd quarter",q4:"4th quarter",h1:"1st half",h2:"2nd half",p1:"1st period",p2:"2nd period",p3:"3rd period",
   "1q":"1st quarter","2q":"2nd quarter","3q":"3rd quarter","4q":"4th quarter","1h":"1st half","2h":"2nd half","1p":"1st period","2p":"2nd period","3p":"3rd period"};
-function mname(k){ if (k.startsWith("player_")) return "Player " + k.slice(7).replace(/_/g," ");
+// Human names for every market, including SportsGameOdds-style keys like "firstToScore_h2h".
+const STAT = {firstToScore:"First team to score", lastToScore:"Last team to score", firstTouchdown:"First touchdown",
+  touchdowns:"Touchdowns", fieldGoals:"Field goals", turnovers:"Turnovers", rebounds:"Rebounds", assists:"Assists",
+  threePointersMade:"Threes made", goals:"Goals", shots_onGoal:"Shots on goal", saves:"Saves", bothTeamsScored:"Both teams to score"};
+const words = x => { const t = String(x).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
+const BT = {h2h:"", ml:"", spreads:"spread", sp:"spread", totals:"over/under", ou:"over/under", yn:"yes/no", ml3way:"3-way", h2h_3_way:"3-way"};
+function mname(k){
+  if (k.startsWith("player_")) return "Player " + words(k.slice(7).replace(/_(ou|yn|h2h)$/, ""));
   const i = k.lastIndexOf("_"), b = k.slice(0,i), p = k.slice(i+1);
-  if (PER[p] && BASE[b]) return PER[p] + " " + BASE[b].toLowerCase(); if (BASE[k]) return BASE[k];
-  const BT = {ou:"over/under", ml:"moneyline", sp:"spread", yn:"yes/no", ml3way:"3-way moneyline"};
-  const words = k.split("_").map(w => PER[w] || BT[w] || w);
-  const t = words.join(" "); return t[0].toUpperCase() + t.slice(1); }
+  if (PER[p] && BASE[b]) return PER[p] + " " + BASE[b].toLowerCase();
+  if (BASE[k]) return BASE[k];
+  // stat_betType[_period]  e.g. firstToScore_h2h, team_points_ou_1h
+  const parts = k.split("_"); let per = "";
+  if (PER[parts[parts.length - 1]]) per = " (" + PER[parts.pop()] + ")";
+  let bt = ""; if (parts.length > 1 && BT[parts[parts.length - 1]] !== undefined) bt = BT[parts.pop()];
+  let team = ""; if (parts[0] === "team") { team = "Team "; parts.shift(); }
+  const stat = parts.join("_"), base = STAT[stat] || words(stat);
+  return (team + (team ? base.toLowerCase() : base) + (bt ? " " + bt : "") + per).trim();
+}
+// Standard game lines are the ones on each book's main "Game Lines" screen.
+const isStandard = k => ["h2h","spreads","totals"].includes(k);
+function whereToFind(k){
+  const n = k.toLowerCase();
+  if (/_(q[1-4]|[1-4]q)$/.test(n)) return "the Quarters tab";
+  if (/_(h[12]|[12]h)$/.test(n)) return "the Halves tab";
+  if (/_(p[1-3]|[1-3]p)$/.test(n)) return "the Periods tab";
+  if (n.startsWith("player_")) return "Player Props (or search the player's name)";
+  if (n.startsWith("team_")) return "Team Props";
+  if (n.startsWith("alternate_")) return "Game Lines, under Alternate Spread or Alternate Total";
+  if (/firsttoscore|lasttoscore|overtime|btts|odd_even|total_tds/.test(n)) return "Game Props (DraftKings: Game Props, then Scoring Props)";
+  return "Game Props, or search the market name";
+}
 const sportName = k => (SPORTS.find(s => s[0] === k) || [k,k])[1];
 
 // ---------- arb finder (same grouping as arb_scanner.py)
@@ -359,6 +386,7 @@ function render(all){
       <div><div class="ev">${esc(a.event)}</div><div class="meta">${esc(sportName(a.sport))} · ${esc(mname(a.market))} · ${a.live?"LIVE":esc(t)}</div>
       ${a.edge>8?'<div class="warn">Very high edge: probably stale odds or a bad line. Double-check.</div>':""}
       ${res.min<=0?'<div class="warn">Rounding and fees wipe out the profit at this bankroll.</div>':""}
+      ${isStandard(a.market) ? "" : `<div class="mkt">Not the regular ${a.market.startsWith("h2h") || /_(h2h|ml)/.test(a.market) ? "moneyline" : "game line"}. This is the <b>${esc(mname(a.market))}</b> market. In each app, look under ${esc(whereToFind(a.market))}.</div>`}
       ${res.capped?`<div class="meta">Sized down to fit your account balances: $${esc(res.out.toFixed(2))} total.</div>`:""}
       ${res.small?'<div class="warn">Too small to be worth it after sizing down. Add money to the book that is limiting it.</div>':""}</div>
       <div class="legs">${names.map((n,i) => `<div class="leg"><span class="amt">$${esc(res.st[i].toFixed(res.st[i]%1?2:0))}</span><span><span class="side">${esc(sideLabel(n, ss[i]))}</span><br>${legLinks(ss[i], ss[i].desc || (n === "Over" || n === "Under" || n === "Yes" || n === "No" || n === "Draw" ? a.event.split(" @ ")[1] : n))}${res.fees[i]?` <span class="fee">+$${res.fees[i].toFixed(2)} fee</span>`:""}</span><span class="odds">${esc(toAm(ss[i].price))}<br><span class="bk">pays $${esc(res.pays[i].toFixed(2))}</span></span></div>`).join("")}</div>
